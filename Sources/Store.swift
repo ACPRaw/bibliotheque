@@ -225,7 +225,7 @@ extension UIImage {
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(red: CGFloat(p[0]) / 255, green: CGFloat(p[1]) / 255, blue: CGFloat(p[2]) / 255, alpha: 1).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0
-        UIColor(hue: h, saturation: s, brightness: min(max(b, 0.18), 0.42), alpha: 1).getRed(&r, green: &g, blue: &bl, alpha: &a)
+        UIColor(hue: h, saturation: s, brightness: min(max(b, 0.16), s < 0.3 ? 0.27 : 0.38), alpha: 1).getRed(&r, green: &g, blue: &bl, alpha: &a)
         return [Double(r), Double(g), Double(bl)]
     }
 }

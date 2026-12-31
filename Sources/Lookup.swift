@@ -54,7 +54,7 @@ enum Catalogue {
         let r = await [a, b, c]
         let fiches: [Fiche] = r.compactMap { if case .trouve(let f) = $0 { f } else { nil } }
         guard var f = fiches.first else {
-            return r.contains { if case .panne = $0 { true } else { false } } ? .panne : .rien
+            return r.allSatisfy { if case .panne = $0 { true } else { false } } ? .panne : .rien
         }
         for g in fiches.dropFirst() {
             if f.titre.isEmpty { f.titre = g.titre }
@@ -131,7 +131,7 @@ enum Catalogue {
     }
 
     static func titreBnF(_ s: String) -> String {
-        (s.components(separatedBy: " / ").first ?? s)
+        (s.replacingOccurrences(of: " ()", with: " / ").components(separatedBy: " / ").first ?? s)
             .replacingOccurrences(of: #"\s*\[[^\]]*\]"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
