@@ -39,7 +39,17 @@ final class UITests: XCTestCase {
 
     func testImport() {
         lancer("-demo"); id("reglages").tap(); app.swipeUp(); sleep(1); shot("50-reglages-bas")
-        app.buttons["Importer un fichier JSON"].tap(); sleep(4); shot("51-fichiers")
+        app.buttons["Importer un fichier JSON"].tap()
+        let ouvert = app.navigationBars.buttons["Cancel"].waitForExistence(timeout: 40) || app.buttons["Annuler"].exists || app.staticTexts["Recents"].exists; sleep(2); shot("51-fichiers")
+        if !ouvert { print("FICHE fichiers : " + app.debugDescription.prefix(1500).replacingOccurrences(of: "\n", with: " / ")) }
+        // Partager > Bibliothèque : un fichier reçu d'une autre appli.
+        app.terminate(); lancer("-vide"); XCTAssert(id("scanner").waitForExistence(timeout: 10))
+        let u = URL(fileURLWithPath: "/tmp/shots/mes-livres.json")
+        try? Data("[{\"titre\":\"Livre importé\",\"auteur\":\"Jean Test\",\"statut\":\"en cours\"},{\"titre\":\"Autre livre\"}]".utf8).write(to: u)
+        app.launchArguments = []; app.open(u)
+        XCTAssert(app.alerts.staticTexts["2 livres ajoutés à ta bibliothèque."].waitForExistence(timeout: 15)); shot("52-importe")
+        app.alerts.buttons["OK"].tap(); XCTAssert(app.staticTexts["Livre importé"].firstMatch.waitForExistence(timeout: 5)); shot("53-accueil-importe")
+        XCTAssert(ouvert, "sélecteur de fichiers")
     }
 
     func testTranche() {
@@ -60,13 +70,13 @@ final class UITests: XCTestCase {
         let c = id("ou"); c.tap(); c.typeText("dracula\n"); sleep(1); shot("35-clignote")
         XCTAssert(id("resultat").label.contains("Planche 2, 1er"), id("resultat").label)
         id("vue-photo").tap(); sleep(1); shot("36-clignote-photo")
-        app.tabBars.buttons["Rechercher"].tap(); let r = app.searchFields.firstMatch; r.tap(); r.typeText("goriot\n"); sleep(1); shot("37-recherche-lieu")
+        app.tabBars.buttons["Rechercher"].tap(); let r = app.searchFields.firstMatch; XCTAssert(r.waitForExistence(timeout: 10)); r.tap(); r.typeText("goriot\n"); sleep(1); shot("37-recherche-lieu")
         id("ligne").tap(); sleep(1)
         for n in [2, 9] { id("eval-\(n)").tap(); sleep(1); shot("38-note-\(n)") }
         let t = id("notes"); t.tap(); t.typeText("Lu en vacances, la fin est superbe."); app.buttons["Enregistrer les notes"].tap(); sleep(1); shot("39-notes")
         id("localiser").tap(); sleep(2); shot("40-localise")
         XCTAssert(id("resultat").label.contains("Planche 1, 8e"), id("resultat").label)
-        app.terminate(); app.launchArguments = []; app.launch(); app.tabBars.buttons["Rechercher"].tap(); let s = app.searchFields.firstMatch; s.tap(); s.typeText("goriot\n"); sleep(1)
+        app.terminate(); app.launchArguments = []; app.launch(); app.tabBars.buttons["Rechercher"].tap(); let s = app.searchFields.firstMatch; XCTAssert(s.waitForExistence(timeout: 10)); s.tap(); s.typeText("goriot\n"); sleep(1)
         id("ligne").tap(); XCTAssert(id("notes").waitForExistence(timeout: 5)); XCTAssertEqual(id("notes").value as? String, "Lu en vacances, la fin est superbe.")
     }
 

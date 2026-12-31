@@ -6,8 +6,6 @@ struct Reglages: View {
     @AppStorage("vraiesTranches") private var vraies = true
     @AppStorage("prenom") private var prenom = ""
     @State private var sauvegarde: URL?
-    @State private var importer = false
-    @State private var choisi: URL?
     @State private var message: String?
     private let exemple: [Livre] = Array(Demo.livres([]).prefix(6))
     var body: some View {
@@ -28,14 +26,13 @@ struct Reglages: View {
                 Group {
                     if let sauvegarde { ShareLink(item: sauvegarde) { Label("Envoyer la sauvegarde", systemImage: "square.and.arrow.up") } }
                     else { Button { do { sauvegarde = try store.exporter() } catch { message = "Sauvegarde impossible : \(error.localizedDescription)" } } label: { Label("Préparer une sauvegarde", systemImage: "externaldrive") } }
-                    Button { importer = true } label: { Label("Importer un fichier JSON", systemImage: "arrow.counterclockwise") }
+                    Button { ChoixFichier.commun.ouvrir { message = store.importerEtDire($0) } } label: { Label("Importer un fichier JSON", systemImage: "arrow.counterclockwise") }
                 }.listRowBackground(Color.carte)
             } header: { titre("Sauvegarde") } footer: {
                 Text("Si l'import coince, ouvre l'appli Fichiers, garde le doigt sur ton fichier, touche Partager puis Bibliothèque. Tes livres restent sur cet appareil. Garde une sauvegarde dans Fichiers : supprimer l'application efface la bibliothèque.").font(.dm(.caption)).foregroundStyle(Color.gris)
             }
         }
         .scrollContentBackground(.hidden).background(Fond()).navigationTitle("Réglages").navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $importer, onDismiss: { if let c = choisi { choisi = nil; message = store.importerEtDire(c) } }) { ChoixFichier { choisi = $0 }.ignoresSafeArea() }
         .alert("Import et sauvegarde", isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") {} } message: { Text(message ?? "") }
     }
     private func neutre(_ l: Livre) -> Livre { var x = l; x.statut = .aLire; return x }

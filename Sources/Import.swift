@@ -1,23 +1,25 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Le sélecteur de fichiers, en mode copie : plus fiable pour une appli installée en IPA.
-struct ChoixFichier: UIViewControllerRepresentable {
-    let choisi: (URL) -> Void
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+/// Le sélecteur de fichiers d'iOS, en mode copie : plus fiable pour une appli installée en IPA.
+/// Présenté directement par la fenêtre : dans une feuille SwiftUI, il peut rester blanc.
+@MainActor
+final class ChoixFichier: NSObject, UIDocumentPickerDelegate {
+    static let commun = ChoixFichier()
+    private var choisi: ((URL) -> Void)?
+    func ouvrir(_ f: @escaping (URL) -> Void) {
+        choisi = f
         let c = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .plainText, .data], asCopy: true)
-        c.delegate = context.coordinator; c.shouldShowFileExtensions = true
-        return c
+        c.delegate = self; c.shouldShowFileExtensions = true
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        var v = scene?.keyWindow?.rootViewController
+        while let p = v?.presentedViewController { v = p }
+        v?.present(c, animated: true)
     }
-    func updateUIViewController(_ c: UIDocumentPickerViewController, context: Context) {}
-    func makeCoordinator() -> Delegue { Delegue(choisi) }
-    final class Delegue: NSObject, UIDocumentPickerDelegate {
-        let choisi: (URL) -> Void
-        init(_ c: @escaping (URL) -> Void) { choisi = c }
-        func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if let u = urls.first { choisi(u) }
-            c.dismiss(animated: true)
-        }
+    func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let u = urls.first else { return }
+        // Laisse la fenêtre se fermer avant d'afficher le résultat.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [choisi] in choisi?(u) }
     }
 }
 
