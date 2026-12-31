@@ -219,9 +219,13 @@ enum Rapprochement {
 
     static func possede(_ lignes: [String], _ livres: [Livre]) -> UUID? {
         let lu = mots(lignes.joined(separator: " "))
-        return livres.map { ($0.id, noter($0.titre, $0.auteur, lu), mots($0.titre).joined().count) }
-            .filter { $0.1.titre >= 0.75 && ($0.2 >= 5 || $0.1.auteur) || $0.1.titre >= 0.5 && $0.1.auteur }
-            .max { $0.1.total < $1.1.total }?.0
+        var mieux: (UUID, Double)?
+        for l in livres {
+            let n = noter(l.titre, l.auteur, lu), long = mots(l.titre).joined().count >= 5
+            let sur = n.titre >= 0.75 && (long || n.auteur), probable = n.titre >= 0.5 && n.auteur
+            if sur || probable, n.total > (mieux?.1 ?? 0) { mieux = (l.id, n.total) }
+        }
+        return mieux?.0
     }
 
     static func identifier(_ lignes: [String]) async -> Trouvaille? {
@@ -236,9 +240,13 @@ enum Rapprochement {
             async let b = Catalogue.explorerBnF(propre)
             async let c = Catalogue.explorerGoogle(propre)
             let r = await [a, b, c].compactMap { $0 }.joined()
-            let bon = r.map { ($0, noter($0.fiche.titre, $0.fiche.auteur, lu)) }
-                .filter { !$0.0.fiche.auteur.isEmpty && ($0.1.titre >= 0.75 && $0.1.couverture >= 0.55 || $0.1.titre >= 0.6 && $0.1.auteur && $0.1.couverture >= 0.45) }
-                .max { x, y in x.1.total + bonus(x.0) < y.1.total + bonus(y.0) }
+            var bon: (Trouvaille, Double)?
+            for t in r where !t.fiche.auteur.isEmpty {
+                let n = noter(t.fiche.titre, t.fiche.auteur, lu)
+                let sur = n.titre >= 0.75 && n.couverture >= 0.55, probable = n.titre >= 0.6 && n.auteur && n.couverture >= 0.45
+                let total = n.total + bonus(t)
+                if sur || probable, total > (bon?.1 ?? 0) { bon = (t, total) }
+            }
             if let bon { return bon.0 }
         }
         return nil
