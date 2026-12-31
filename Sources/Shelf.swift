@@ -2,119 +2,145 @@ import SwiftUI
 
 extension Color {
     init(hex: UInt) { self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
-    static let noyer = Color(hex: 0x23150D)
-    static let niche = Color(hex: 0x170D07)
-    static let planche = Color(hex: 0x6B4226)
-    static let plancheClaire = Color(hex: 0x8F5E38)
-    static let panneau = Color(hex: 0x38241A)
-    static let laiton = Color(hex: 0xE0B362)
-    static let papier = Color(hex: 0xF3E7D0)
-    static let ruban = Color(hex: 0x2F7D5B)
+    static let brume = Color(hex: 0xE9EFEC)
+    static let carte = Color.white
+    static let encre = Color(hex: 0x22332C)
+    static let gris = Color(hex: 0x52645C)
+    static let sapin = Color(hex: 0x2F6B53)
+    static let ruban = Color(hex: 0x2F6B53)
+    static let bois = Color(hex: 0xE2C9A4)
+}
+
+extension Font {
+    static func dm(_ s: Font.TextStyle, _ w: Font.Weight = .regular) -> Font {
+        let t: CGFloat = switch s { case .title2: 22; case .title3: 20; case .callout: 16; case .subheadline: 15; case .caption: 13; default: 17 }
+        return .custom(nom(w), size: t, relativeTo: s)
+    }
+    static func dmFixe(_ t: CGFloat, _ w: Font.Weight = .semibold) -> Font { .custom(nom(w), fixedSize: t) }
+    private static func nom(_ w: Font.Weight) -> String { switch w { case .bold: "DMSans-Bold"; case .semibold: "DMSans-SemiBold"; case .medium: "DMSans-Medium"; default: "DMSans-Regular" } }
 }
 
 enum Teintes {
     static let liste: [(String, UInt)] = [
-        ("Bordeaux", 0x5E1A22), ("Vert bouteille", 0x1D4234), ("Bleu nuit", 0x1E2F52), ("Havane", 0x6A3F1E), ("Prune", 0x472544),
-        ("Pétrole", 0x17474F), ("Olive", 0x4A4A1E), ("Brique", 0x82341F), ("Ardoise", 0x39434D), ("Noir", 0x1F1B1A)]
-    static func de(_ l: Livre) -> Color {
-        if let t = l.teinte, liste.indices.contains(t) { return Color(hex: liste[t].1) }
-        if let a = l.teinteAuto, a.count == 3 { return Color(red: a[0], green: a[1], blue: a[2]) }
-        return Color(hex: liste[l.hasard % liste.count].1)
+        ("Sapin", 0x2F6B53), ("Pêche", 0xF0B8A0), ("Blanc", 0xFFFFFF), ("Sauge", 0x8FB3A3), ("Nuit", 0x22332C), ("Miel", 0xD9C27A),
+        ("Ciel", 0xC6D8E3), ("Terre cuite", 0xB4583C), ("Bleu", 0x2F5573), ("Prune", 0x6B3F56)]
+    static func valeurs(_ l: Livre) -> [Double] {
+        if let t = l.teinte, liste.indices.contains(t) { return rvb(liste[t].1) }
+        if let a = l.teinteAuto, a.count == 3 { return a }
+        return rvb(liste[l.hasard % liste.count].1)
     }
+    static func de(_ l: Livre) -> Color { let v = valeurs(l); return Color(red: v[0], green: v[1], blue: v[2]) }
+    /// Fond clair au sens du contraste WCAG : le texte y sera foncé.
+    static func claire(_ l: Livre) -> Bool {
+        let c = valeurs(l).map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.2
+    }
+    static func texte(_ l: Livre) -> Color { claire(l) ? .encre : .white }
+    private static func rvb(_ h: UInt) -> [Double] { [h >> 16 & 255, h >> 8 & 255, h & 255].map { Double($0) / 255 } }
 }
 
 extension Livre {
     /// Nombre stable d'un lancement à l'autre, pour varier tailles et couleurs.
     var hasard: Int { let u = id.uuid; return Int(u.15) * 7 + Int(u.14) * 3 + Int(u.13) }
-    var largeur: CGFloat { 31 + CGFloat(min(pages == 0 ? 250 : pages, 900)) / 900 * 25 }
-    var hauteur: CGFloat { 158 + CGFloat(hasard % 7) * 5 }
+    var hauteur: CGFloat { 150 + CGFloat(hasard % 7) * 5 }
+    func largeur(_ vraies: Bool) -> CGFloat {
+        if vraies, let t = tranche { return min(max(hauteur * t, 13), 95) }
+        return 31 + CGFloat(min(pages == 0 ? 250 : pages, 900)) / 900 * 25
+    }
 }
 
-/// Le dos d'un livre. En France, le titre se lit de bas en haut.
+/// Le dos d'un livre : la photo de la vraie tranche, sinon une reliure dessinée. En France, le titre se lit de bas en haut.
 struct Dos: View {
     @EnvironmentObject var store: Store
-    @AppStorage("reliure") private var generale = Reliure.cuir
+    @AppStorage("reliure") private var generale = Reliure.texte
+    @AppStorage("vraiesTranches") private var vraies = true
     let livre: Livre
     var body: some View {
-        let style = livre.reliure ?? generale, w = livre.largeur, h = livre.hauteur
-        let marge: CGFloat = style == .cuir ? 27 : (style == .toile ? 20 : 9)
+        let style = livre.reliure ?? generale, w = livre.largeur(vraies), h = livre.hauteur
         ZStack {
-            fond(style, w, h)
-            VStack(spacing: 1) {
-                Text(livre.titre).font(.system(size: 12.5, weight: .semibold, design: .serif)).lineLimit(w > 46 ? 2 : 1)
-                if !livre.auteur.isEmpty { Text(livre.auteur).font(.system(size: 9, design: .serif)).lineLimit(1).opacity(0.85) }
+            if vraies, let photo = store.tranche(livre) {
+                Image(uiImage: photo).resizable().frame(width: w, height: h)
+            } else {
+                fond(style, w, h)
+                titre(style, w, h)
             }
-            .minimumScaleFactor(0.72).multilineTextAlignment(.center)
-            .foregroundStyle(style == .cuir || style == .toile ? Color(hex: 0xF0CC86) : .white)
-            .shadow(color: .black.opacity(0.55), radius: 0.5, y: 0.5)
-            .frame(width: h - marge * 2, height: w - 5)
-            .rotationEffect(.degrees(-90))
-            .frame(width: w, height: h)
             if livre.statut == .lu {
                 Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
-                    .frame(width: 14, height: 20, alignment: .center)
+                    .frame(width: 13, height: 19)
                     .background(Color.ruban, in: UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3))
+                    .overlay(UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3).stroke(.white, lineWidth: 1))
                     .frame(height: h, alignment: .top)
             }
         }
         .frame(width: w, height: h)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 1, bottomTrailingRadius: 1, topTrailingRadius: 3))
-        .shadow(color: .black.opacity(0.5), radius: 2, x: 1.5)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+        .shadow(color: Color.encre.opacity(0.14), radius: 2, x: 1)
         .contentShape(Rectangle())
     }
 
+    private func titre(_ s: Reliure, _ w: CGFloat, _ h: CGFloat) -> some View {
+        let marge: CGFloat = s == .cuir ? 27 : (s == .toile ? 20 : 9)
+        return VStack(spacing: 0) {
+            Text(livre.titre).font(.dmFixe(12.5)).lineLimit(w > 46 ? 2 : 1)
+            if !livre.auteur.isEmpty { Text(livre.auteur).font(.dmFixe(9.5, .regular)).lineLimit(1) }
+        }
+        .minimumScaleFactor(0.72).multilineTextAlignment(.center)
+        .foregroundStyle(s == .couverture && store.image(livre.id) != nil ? .white : (s == .cuir || s == .toile ? dorure : Teintes.texte(livre)))
+        .frame(width: h - marge * 2, height: w - 4)
+        .rotationEffect(.degrees(-90))
+        .frame(width: w, height: h)
+    }
+
+    private var dorure: Color { Teintes.claire(livre) ? .encre : Color(hex: 0xF6DDA6) }
+
     @ViewBuilder private func fond(_ s: Reliure, _ w: CGFloat, _ h: CGFloat) -> some View {
-        let teinte = Teintes.de(livre)
         ZStack {
             if s == .couverture, let i = store.image(livre.id) {
                 Image(uiImage: i).resizable().scaledToFill().frame(width: w, height: h, alignment: .leading).clipped()
                 Color.black.opacity(0.42)
-            } else { teinte }
+            } else { Teintes.de(livre) }
             if s == .toile {
                 Canvas { c, t in
-                    for x in stride(from: 0.0, to: t.width, by: 2) { c.fill(Path(CGRect(x: x, y: 0, width: 0.6, height: t.height)), with: .color(.white.opacity(0.09))) }
-                    for y in stride(from: 0.0, to: t.height, by: 2) { c.fill(Path(CGRect(x: 0, y: y, width: t.width, height: 0.6)), with: .color(.black.opacity(0.16))) }
+                    for x in stride(from: 0.0, to: t.width, by: 2) { c.fill(Path(CGRect(x: x, y: 0, width: 0.6, height: t.height)), with: .color(.white.opacity(0.14))) }
+                    for y in stride(from: 0.0, to: t.height, by: 2) { c.fill(Path(CGRect(x: 0, y: y, width: t.width, height: 0.6)), with: .color(.black.opacity(0.1))) }
                 }
                 VStack { filet; Spacer(); filet }.padding(.vertical, 12)
             }
             if s == .cuir {
-                VStack(spacing: 0) {
-                    nerf.padding(.top, 9); nerf.padding(.top, 9); Spacer(); nerf.padding(.bottom, 9); nerf.padding(.bottom, 9)
-                }
+                VStack(spacing: 0) { nerf.padding(.top, 9); nerf.padding(.top, 9); Spacer(); nerf.padding(.bottom, 9); nerf.padding(.bottom, 9) }
             }
-            if s != .texte {
-                // Arrondi du dos : bords dans l'ombre, reflet au tiers.
-                LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .white.opacity(0.16), location: 0.3),
-                                       .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.5), location: 1)], startPoint: .leading, endPoint: .trailing)
+            if s == .cuir || s == .toile {
+                LinearGradient(stops: [.init(color: .black.opacity(0.28), location: 0), .init(color: .white.opacity(0.16), location: 0.3),
+                                       .init(color: .clear, location: 0.65), .init(color: .black.opacity(0.28), location: 1)], startPoint: .leading, endPoint: .trailing)
             }
         }
     }
-    private var filet: some View { VStack(spacing: 2) { Color.laiton.frame(height: 1.4); Color.laiton.frame(height: 0.6) }.opacity(0.85) }
+    private var filet: some View { VStack(spacing: 2) { dorure.frame(height: 1.4); dorure.frame(height: 0.6) }.opacity(0.85) }
     private var nerf: some View {
-        VStack(spacing: 0) { Color.laiton.opacity(0.85).frame(height: 0.8); Color.white.opacity(0.2).frame(height: 1.5); Color.black.opacity(0.35).frame(height: 1.7); Color.laiton.opacity(0.85).frame(height: 0.8) }
+        VStack(spacing: 0) { dorure.opacity(0.85).frame(height: 0.8); Color.white.opacity(0.25).frame(height: 1.5); Color.black.opacity(0.25).frame(height: 1.7); dorure.opacity(0.85).frame(height: 0.8) }
     }
 }
 
 struct Rayon: Identifiable { let id: String; let nom: String; let livres: [Livre] }
 
-/// Des étagères : une plaque de laiton par rayon, puis autant de planches qu'il en faut.
+/// Un rayon par catégorie, puis autant de planches en bois clair qu'il en faut.
 struct Etageres: View {
+    @AppStorage("vraiesTranches") private var vraies = true
     let rayons: [Rayon]
     let largeur: CGFloat
     let ouvrir: (Livre) -> Void
     var body: some View {
-        LazyVStack(spacing: 22) {
+        LazyVStack(spacing: 26) {
             ForEach(rayons) { r in
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text(r.nom).font(.system(.headline, design: .serif)).foregroundStyle(Color(hex: 0x2B1A0C)).lineLimit(1)
-                            .padding(.horizontal, 12).padding(.vertical, 5)
-                            .background(LinearGradient(colors: [Color(hex: 0xF0CF8C), Color(hex: 0xC2934A)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 4))
+                        Text(r.nom).font(.dm(.headline, .semibold)).lineLimit(1)
                         Spacer()
-                        Text(r.livres.count == 1 ? "1 livre" : "\(r.livres.count) livres").font(.subheadline).foregroundStyle(Color.papier.opacity(0.75))
+                        Text("\(r.livres.count)").font(.dm(.body)).foregroundStyle(Color.gris)
+                            .accessibilityLabel(r.livres.count == 1 ? "1 livre" : "\(r.livres.count) livres")
                     }
-                    .padding(.bottom, 10)
-                    let lignes = decouper(r.livres, largeur - 20)
+                    .foregroundStyle(Color.encre)
+                    let lignes = decouper(r.livres, largeur - 16)
                     ForEach(lignes.indices, id: \.self) { i in ligne(lignes[i]) }
                 }
             }
@@ -123,7 +149,7 @@ struct Etageres: View {
 
     private func ligne(_ livres: [Livre]) -> some View {
         VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 1.5) {
+            HStack(alignment: .bottom, spacing: 2) {
                 ForEach(livres) { l in
                     Button { ouvrir(l) } label: { Dos(livre: l) }
                         .buttonStyle(.plain)
@@ -131,20 +157,17 @@ struct Etageres: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).padding(.top, 16)
-            .background(LinearGradient(colors: [.black, .niche, Color(hex: 0x2A190F)], startPoint: .top, endPoint: .bottom))
-            LinearGradient(colors: [.plancheClaire, .planche, Color(hex: 0x40250F)], startPoint: .top, endPoint: .bottom).frame(height: 13)
-                .shadow(color: .black.opacity(0.6), radius: 5, y: 4)
+            .padding(.horizontal, 8).padding(.top, 14)
+            RoundedRectangle(cornerRadius: 3).fill(Color.bois).frame(height: 12).shadow(color: Color.encre.opacity(0.16), radius: 7, y: 7)
         }
-        .overlay(alignment: .leading) { Color.planche.frame(width: 5) }
-        .overlay(alignment: .trailing) { Color.planche.frame(width: 5) }
     }
 
     private func decouper(_ livres: [Livre], _ place: CGFloat) -> [[Livre]] {
         var out: [[Livre]] = [], x: CGFloat = 0
         for l in livres {
-            if out.isEmpty || x + l.largeur > place { out.append([]); x = 0 }
-            out[out.count - 1].append(l); x += l.largeur + 1.5
+            let w = l.largeur(vraies)
+            if out.isEmpty || x + w > place { out.append([]); x = 0 }
+            out[out.count - 1].append(l); x += w + 2
         }
         return out
     }
@@ -156,22 +179,24 @@ struct Couverture: View {
     let largeur: CGFloat
     var body: some View {
         Group {
-            if let i = store.image(livre.id) {
-                Image(uiImage: i).resizable().scaledToFill()
-            } else {
-                ZStack {
-                    Teintes.de(livre)
-                    RoundedRectangle(cornerRadius: 2).stroke(Color.laiton.opacity(0.8), lineWidth: 1).padding(largeur * 0.07)
-                    VStack(spacing: largeur * 0.05) {
-                        Text(livre.titre).font(.system(size: largeur * 0.12, weight: .semibold, design: .serif)).lineLimit(5)
-                        Text(livre.auteur).font(.system(size: largeur * 0.08, design: .serif)).lineLimit(2).opacity(0.85)
-                    }
-                    .minimumScaleFactor(0.6).multilineTextAlignment(.center).foregroundStyle(Color(hex: 0xF0CC86)).padding(largeur * 0.13)
-                }
-            }
+            if let i = store.image(livre.id) { Image(uiImage: i).resizable().scaledToFill() } else { CouvertureDessinee(livre: livre, largeur: largeur) }
         }
-        .frame(width: largeur, height: largeur * 1.5).clipShape(RoundedRectangle(cornerRadius: 4))
-        .shadow(color: .black.opacity(0.5), radius: 6, x: 2, y: 4)
+        .frame(width: largeur, height: largeur * 1.5).clipShape(RoundedRectangle(cornerRadius: 6))
+        .shadow(color: Color.encre.opacity(0.2), radius: largeur * 0.06, y: largeur * 0.05)
         .accessibilityHidden(true)
+    }
+}
+
+struct CouvertureDessinee: View {
+    let livre: Livre
+    let largeur: CGFloat
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(livre.titre).font(.dmFixe(largeur * 0.145, .bold)).lineLimit(5)
+            Spacer(minLength: 0)
+            Text(livre.auteur).font(.dmFixe(max(8, largeur * 0.09), .regular)).lineLimit(2)
+        }
+        .minimumScaleFactor(0.6).foregroundStyle(Teintes.texte(livre)).padding(largeur * 0.1)
+        .frame(width: largeur, height: largeur * 1.5, alignment: .leading).background(Teintes.de(livre))
     }
 }

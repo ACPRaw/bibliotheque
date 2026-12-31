@@ -38,6 +38,8 @@ struct Livre: Identifiable, Codable, Hashable {
     var teinte: Int?
     /// Couleur tirée de la couverture : rouge, vert, bleu.
     var teinteAuto: [Double]?
+    /// Largeur / hauteur de la photo de la vraie tranche, si elle existe.
+    var tranche: Double?
 }
 
 struct Donnees: Codable {
@@ -76,6 +78,7 @@ final class Store: ObservableObject {
             }
         }
         if args.contains("-demo") { d.livres = Demo.livres(d.categories) }
+        if args.contains("-tranches") { for l in d.livres.prefix(6) { poserTranche(l.id, Demo.tranche(l)) } }
     }
 
     private func enregistrer() {
@@ -90,12 +93,13 @@ final class Store: ObservableObject {
     var enCours: [Livre] { d.livres.filter { $0.statut == .enCours }.sorted { $0.ajoute > $1.ajoute } }
     var lus: [Livre] { d.livres.filter { $0.statut == .lu }.sorted { ($0.fini ?? .distantPast) > ($1.fini ?? .distantPast) } }
 
-    func garder(_ livre: Livre, image: UIImage? = nil) {
+    func garder(_ livre: Livre, image: UIImage? = nil, tranche: UIImage? = nil) {
         var l = livre
         if let image {
             ecrire(image, l.id)
             l.teinteAuto = image.teinteDeTranche
         }
+        if let tranche { l.tranche = ecrire(tranche, l.id, "-tranche") }
         if let i = d.livres.firstIndex(where: { $0.id == l.id }) { d.livres[i] = l } else { d.livres.append(l) }
         enregistrer()
     }
@@ -116,8 +120,7 @@ final class Store: ObservableObject {
 
     func supprimer(_ id: UUID) {
         d.livres.removeAll { $0.id == id }
-        cache.removeObject(forKey: id.uuidString as NSString)
-        try? FileManager.default.removeItem(at: chemin(id))
+        effacer(id); effacer(id, "-tranche")
         enregistrer()
     }
 
@@ -153,27 +156,45 @@ final class Store: ObservableObject {
 
     // MARK: Couvertures
 
-    private func chemin(_ id: UUID) -> URL { couvertures.appendingPathComponent("\(id.uuidString).jpg") }
+    private func chemin(_ id: UUID, _ suffixe: String = "") -> URL { couvertures.appendingPathComponent("\(id.uuidString)\(suffixe).jpg") }
 
-    func image(_ id: UUID) -> UIImage? {
-        let cle = id.uuidString as NSString
+    private func effacer(_ id: UUID, _ suffixe: String = "") {
+        cache.removeObject(forKey: id.uuidString + suffixe as NSString)
+        try? FileManager.default.removeItem(at: chemin(id, suffixe))
+    }
+
+    func tranche(_ l: Livre) -> UIImage? { l.tranche == nil ? nil : image(l.id, "-tranche") }
+
+    func poserTranche(_ id: UUID, _ i: UIImage?) {
+        guard let l = livre(id) else { return }
+        if let i { garder(l, tranche: i) } else { effacer(id, "-tranche"); changer(id) { $0.tranche = nil } }
+    }
+
+    func possede(_ isbn: String, _ titre: String, _ auteur: String) -> Livre? {
+        parISBN(isbn) ?? d.livres.first { $0.titre.simple == titre.simple && $0.auteur.nomDeFamille == auteur.nomDeFamille }
+    }
+
+    func image(_ id: UUID, _ suffixe: String = "") -> UIImage? {
+        let cle = id.uuidString + suffixe as NSString
         if let i = cache.object(forKey: cle) { return i }
-        guard let i = UIImage(contentsOfFile: chemin(id).path) else { return nil }
+        guard let i = UIImage(contentsOfFile: chemin(id, suffixe).path) else { return nil }
         cache.setObject(i, forKey: cle)
         return i
     }
 
-    private func ecrire(_ image: UIImage, _ id: UUID) {
+    @discardableResult
+    private func ecrire(_ image: UIImage, _ id: UUID, _ suffixe: String = "") -> Double {
         let petite = image.reduite(700)
-        cache.setObject(petite, forKey: id.uuidString as NSString)
-        try? petite.jpegData(compressionQuality: 0.82)?.write(to: chemin(id), options: .atomic)
+        cache.setObject(petite, forKey: id.uuidString + suffixe as NSString)
+        try? petite.jpegData(compressionQuality: 0.82)?.write(to: chemin(id, suffixe), options: .atomic)
+        return petite.size.width / petite.size.height
     }
 
     // MARK: Sauvegarde
 
     func exporter() throws -> URL {
         var images: [String: Data] = [:]
-        for l in d.livres { if let data = try? Data(contentsOf: chemin(l.id)) { images[l.id.uuidString] = data } }
+        for l in d.livres { for s in ["", "-tranche"] { if let data = try? Data(contentsOf: chemin(l.id, s)) { images[l.id.uuidString + s] = data } } }
         let jour = Date().formatted(.iso8601.year().month().day())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Bibliotheque-\(jour).json")
         try JSONEncoder().encode(Sauvegarde(donnees: d, couvertures: images)).write(to: url, options: .atomic)
@@ -193,7 +214,7 @@ final class Store: ObservableObject {
         var n = 0
         for var l in s.donnees.livres where livre(l.id) == nil && parISBN(l.isbn) == nil {
             l.categorie = l.categorie.flatMap { ids[$0] }
-            if let data = s.couvertures[l.id.uuidString] { try? data.write(to: chemin(l.id), options: .atomic) }
+            for x in ["", "-tranche"] { if let data = s.couvertures[l.id.uuidString + x] { try? data.write(to: chemin(l.id, x), options: .atomic) } }
             d.livres.append(l); n += 1
         }
         enregistrer()
@@ -213,7 +234,7 @@ extension UIImage {
         return UIGraphicsImageRenderer(size: t, format: f).image { _ in draw(in: CGRect(origin: .zero, size: t)) }
     }
 
-    /// Couleur moyenne du bord gauche (côté dos), assombrie pour que le titre reste lisible.
+    /// Couleur moyenne du bord gauche (côté dos).
     var teinteDeTranche: [Double]? {
         guard let cg = cgImage else { return nil }
         let bord = cg.cropping(to: CGRect(x: 0, y: 0, width: max(1, cg.width / 6), height: cg.height)) ?? cg
@@ -225,12 +246,34 @@ extension UIImage {
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(red: CGFloat(p[0]) / 255, green: CGFloat(p[1]) / 255, blue: CGFloat(p[2]) / 255, alpha: 1).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0
-        UIColor(hue: h, saturation: s, brightness: min(max(b, 0.16), s < 0.3 ? 0.27 : 0.38), alpha: 1).getRed(&r, green: &g, blue: &bl, alpha: &a)
+        UIColor(hue: h, saturation: s, brightness: min(max(b, 0.2), 0.92), alpha: 1).getRed(&r, green: &g, blue: &bl, alpha: &a)
         return [Double(r), Double(g), Double(bl)]
     }
 }
 
 enum Demo {
+    /// Une fausse tranche, pour vérifier l'affichage des photos.
+    static func tranche(_ l: Livre) -> UIImage {
+        let t = CGSize(width: 60 + l.hasard % 50, height: 420)
+        return UIGraphicsImageRenderer(size: t).image { c in
+            UIColor(hue: CGFloat(l.hasard % 100) / 100, saturation: 0.5, brightness: 0.75, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: t))
+            UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 40, width: t.width, height: 90)); c.fill(CGRect(x: 0, y: 380, width: t.width, height: 8))
+            c.cgContext.translateBy(x: t.width / 2 - 16, y: 370); c.cgContext.rotate(by: -.pi / 2)
+            (l.titre as NSString).draw(at: .zero, withAttributes: [.font: UIFont.boldSystemFont(ofSize: 26), .foregroundColor: UIColor.black])
+        }
+    }
+    /// Une photo de tranche prise de travers sur une table.
+    static var photo: UIImage {
+        let t = CGSize(width: 900, height: 1200)
+        return UIGraphicsImageRenderer(size: t).image { c in
+            UIColor(white: 0.86, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: t))
+            c.cgContext.translateBy(x: 450, y: 600); c.cgContext.rotate(by: 0.12)
+            UIColor(red: 0.62, green: 0.1, blue: 0.16, alpha: 1).setFill(); c.fill(CGRect(x: -75, y: -450, width: 150, height: 900))
+            UIColor.white.setFill(); c.fill(CGRect(x: -45, y: 330, width: 90, height: 60))
+            c.cgContext.rotate(by: -.pi / 2)
+            ("LE GRAND MEAULNES" as NSString).draw(at: CGPoint(x: -260, y: -32), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 54), .foregroundColor: UIColor.white])
+        }
+    }
     static func livres(_ c: [Categorie]) -> [Livre] {
         func cat(_ n: String) -> UUID? { c.first { $0.nom == n }?.id }
         let t: [(String, String, Int, String, Statut)] = [

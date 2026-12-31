@@ -2,7 +2,9 @@ import SwiftUI
 
 struct Reglages: View {
     @EnvironmentObject var store: Store
-    @AppStorage("reliure") private var reliure = Reliure.cuir
+    @AppStorage("reliure") private var reliure = Reliure.texte
+    @AppStorage("vraiesTranches") private var vraies = true
+    @AppStorage("prenom") private var prenom = ""
     @State private var sauvegarde: URL?
     @State private var importer = false
     @State private var message: String?
@@ -11,20 +13,22 @@ struct Reglages: View {
         List {
             Section {
                 HStack(alignment: .bottom, spacing: 1.5) { ForEach(exemple) { Dos(livre: neutre($0)) } }
-                    .frame(maxWidth: .infinity).padding(.top, 10).listRowBackground(Color.niche).listRowInsets(.init())
+                    .frame(maxWidth: .infinity).padding(.top, 10).listRowBackground(Color.carte).listRowInsets(.init())
                     .accessibilityHidden(true)
                 Picker("Reliure des livres", selection: $reliure) { ForEach(Reliure.allCases) { Text($0.nom).tag($0) } }
-                    .pickerStyle(.inline).labelsHidden().listRowBackground(Color.panneau)
+                    .pickerStyle(.inline).labelsHidden().listRowBackground(Color.carte)
+                Toggle("Afficher les vraies tranches", isOn: $vraies).listRowBackground(Color.carte)
             } header: { titre("Reliure des livres") } footer: {
-                Text("« Couverture » habille le dos avec l'image du livre. Tu peux aussi choisir une reliure et une couleur différentes sur la fiche de chaque livre.")
+                Text("Une tranche photographiée remplace la reliure du livre. « Couverture » habille le dos avec l'image du livre. Tu peux aussi choisir une reliure et une couleur différentes sur la fiche de chaque livre.")
             }
-            Section { NavigationLink("Gérer les catégories") { Categories() }.listRowBackground(Color.panneau) } header: { titre("Rangement") }
+            Section { TextField("Ton prénom", text: $prenom).textContentType(.givenName).accessibilityIdentifier("prenom").listRowBackground(Color.carte) } header: { titre("Prénom affiché à l'accueil") }
+            Section { NavigationLink("Gérer les catégories") { Categories() }.listRowBackground(Color.carte) } header: { titre("Rangement") }
             Section {
                 Group {
                     if let sauvegarde { ShareLink(item: sauvegarde) { Label("Envoyer la sauvegarde", systemImage: "square.and.arrow.up") } }
                     else { Button { do { sauvegarde = try store.exporter() } catch { message = "Sauvegarde impossible : \(error.localizedDescription)" } } label: { Label("Préparer une sauvegarde", systemImage: "externaldrive") } }
                     Button { importer = true } label: { Label("Restaurer une sauvegarde", systemImage: "arrow.counterclockwise") }
-                }.listRowBackground(Color.panneau)
+                }.listRowBackground(Color.carte)
             } header: { titre("Sauvegarde") } footer: {
                 Text("Tes livres restent sur cet appareil. Garde une sauvegarde dans Fichiers : supprimer l'application efface la bibliothèque.")
             }
@@ -37,7 +41,7 @@ struct Reglages: View {
         .alert("Sauvegarde", isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") {} } message: { Text(message ?? "") }
     }
     private func neutre(_ l: Livre) -> Livre { var x = l; x.statut = .aLire; return x }
-    private func titre(_ t: String) -> some View { Text(t).font(.system(.headline, design: .serif)).foregroundStyle(Color.laiton).textCase(nil) }
+    private func titre(_ t: String) -> some View { Text(t).font(.dm(.headline, .semibold)).foregroundStyle(Color.sapin).textCase(nil) }
 }
 
 struct Categories: View {
@@ -53,13 +57,13 @@ struct Categories: View {
                 HStack {
                     TextField("Nouvelle catégorie", text: $nouvelle).onSubmit(ajouter).accessibilityIdentifier("nouvelle-categorie")
                     Button("Ajouter", action: ajouter).buttonStyle(.borderless).disabled(nouvelle.trimmingCharacters(in: .whitespaces).isEmpty)
-                }.listRowBackground(Color.panneau)
+                }.listRowBackground(Color.carte)
             }
             Section {
                 ForEach(store.d.categories) { c in
                     Button { nom = c.nom; renomme = c } label: {
-                        HStack { Text(c.nom).foregroundStyle(Color.papier); Spacer(); Text("\(store.d.livres.filter { $0.categorie == c.id }.count)").foregroundStyle(Color.papier.opacity(0.6)) }
-                    }.listRowBackground(Color.panneau)
+                        HStack { Text(c.nom).foregroundStyle(Color.encre); Spacer(); Text("\(store.d.livres.filter { $0.categorie == c.id }.count)").foregroundStyle(Color.encre.opacity(0.6)) }
+                    }.listRowBackground(Color.carte)
                 }
                 .onDelete { s in s.map { store.d.categories[$0].id }.forEach(store.supprimerCategorie) }
                 .onMove(perform: store.deplacerCategories)

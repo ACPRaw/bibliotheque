@@ -18,20 +18,22 @@ struct EcranScan: View {
     @State private var categorie: UUID?
     @State private var statut = Statut.aLire
     @State private var ajoutes = 0
+    @State private var tranche: UIImage?
+    @State private var occupe = false
     private let camera = AVCaptureDevice.default(for: .video)
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if camera != nil, acces == .authorized {
-                Camera(actif: etape.enAttente && !saisie && formulaire == nil, lampe: lampe) { recu($0) }.ignoresSafeArea()
-                if etape.enAttente { RoundedRectangle(cornerRadius: 16).stroke(Color.laiton, lineWidth: 3).frame(width: 280, height: 150).accessibilityHidden(true) }
+                Camera(actif: etape.enAttente && !saisie && formulaire == nil, pause: occupe || formulaire != nil, lampe: lampe) { recu($0) }.ignoresSafeArea()
+                if etape.enAttente { RoundedRectangle(cornerRadius: 16).stroke(Color.sapin, lineWidth: 3).frame(width: 280, height: 150).accessibilityHidden(true) }
             }
             VStack(spacing: 0) {
                 HStack {
                     rond("xmark", "Fermer") { fermer() }
                     Spacer()
-                    if ajoutes > 0 { Text("\(ajoutes) ajouté\(ajoutes > 1 ? "s" : "")").font(.headline).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(Color.ruban, in: Capsule()) }
+                    if ajoutes > 0 { Text("\(ajoutes) ajouté\(ajoutes > 1 ? "s" : "")").font(.dm(.headline, .semibold)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(Color.ruban, in: Capsule()) }
                     Spacer()
                     if camera?.hasTorch == true { rond(lampe ? "flashlight.on.fill" : "flashlight.off.fill", "Lampe") { lampe.toggle() } } else { Color.clear.frame(width: 46, height: 46) }
                 }
@@ -40,7 +42,6 @@ struct EcranScan: View {
                 panneau.frame(maxWidth: 560)
             }
         }
-        .preferredColorScheme(.dark)
         .task {
             categorie = UUID(uuidString: derniere).flatMap { i in store.d.categories.contains { $0.id == i } ? i : nil }
             if acces == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video); acces = AVCaptureDevice.authorizationStatus(for: .video) }
@@ -57,7 +58,7 @@ struct EcranScan: View {
         VStack(alignment: .leading, spacing: 14) {
             switch etape {
             case .attente:
-                Text(consigne).font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                Text(consigne).font(.dm(.headline, .semibold)).frame(maxWidth: .infinity).multilineTextAlignment(.center)
                 if acces == .denied { bouton("Ouvrir les réglages de l'iPhone", plein: true) { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) } }
                 HStack(spacing: 10) {
                     bouton("Taper l'ISBN") { code = ""; saisie = true }
@@ -67,6 +68,7 @@ struct EcranScan: View {
                 HStack(spacing: 12) { ProgressView(); Text("Recherche du livre \(i)…") }.frame(maxWidth: .infinity, minHeight: 60)
             case .trouve(let l, let img):
                 entete(l, img)
+                BoutonTranche(existe: tranche != nil, pris: { tranche = $0 }, retirer: { tranche = nil }, occupe: $occupe)
                 ChoixCategorie(choix: $categorie)
                 Picker("Statut", selection: $statut) { ForEach(Statut.allCases) { Text($0.nom).tag($0) } }.pickerStyle(.segmented)
                 HStack(spacing: 10) {
@@ -75,18 +77,18 @@ struct EcranScan: View {
                 }
             case .deja(let l):
                 entete(l, store.image(l.id))
-                Text("Ce livre est déjà dans ta bibliothèque, rayon \(store.nomCategorie(l.categorie)).").foregroundStyle(Color.papier.opacity(0.8))
+                Text("Ce livre est déjà dans ta bibliothèque, rayon \(store.nomCategorie(l.categorie)).").foregroundStyle(Color.encre.opacity(0.8))
                 bouton("Scanner un autre livre", plein: true) { etape = .attente }
             case .absent(let i, let panne):
-                Text(panne ? "Pas de réponse des catalogues" : "Livre introuvable").font(.system(.title3, design: .serif).bold())
-                Text(panne ? "Vérifie ta connexion internet, puis réessaie." : (ISBN.normaliser(i) == nil ? "Le numéro \(i) n'est pas un ISBN valide." : "Aucun catalogue ne connaît le numéro \(i). Tu peux remplir la fiche toi-même.")).foregroundStyle(Color.papier.opacity(0.8))
+                Text(panne ? "Pas de réponse des catalogues" : "Livre introuvable").font(.dm(.title3, .bold))
+                Text(panne ? "Vérifie ta connexion internet, puis réessaie." : (ISBN.normaliser(i) == nil ? "Le numéro \(i) n'est pas un ISBN valide." : "Aucun catalogue ne connaît le numéro \(i). Tu peux remplir la fiche toi-même.")).foregroundStyle(Color.encre.opacity(0.8))
                 HStack(spacing: 10) {
                     bouton("Remplir la fiche", plein: !panne) { formulaire = Livre(isbn: i, categorie: categorie) }
                     if panne { bouton("Réessayer", plein: true) { recu(i) } } else { bouton("Scanner") { etape = .attente } }
                 }
             }
         }
-        .foregroundStyle(Color.papier).padding(18).background(Color.noyer, in: RoundedRectangle(cornerRadius: 22)).padding(12)
+        .foregroundStyle(Color.encre).padding(18).background(Color.brume, in: RoundedRectangle(cornerRadius: 22)).padding(12)
     }
 
     private var consigne: String {
@@ -99,9 +101,9 @@ struct EcranScan: View {
         HStack(alignment: .top, spacing: 14) {
             if let img { Image(uiImage: img).resizable().scaledToFill().frame(width: 74, height: 111).clipShape(RoundedRectangle(cornerRadius: 4)) } else { Couverture(livre: l, largeur: 74) }
             VStack(alignment: .leading, spacing: 4) {
-                Text(l.titre).font(.system(.title3, design: .serif).bold()).lineLimit(3).accessibilityIdentifier("trouve")
-                Text(l.auteur).foregroundStyle(Color.papier.opacity(0.8)).lineLimit(2)
-                Text([l.editeur, l.annee].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.papier.opacity(0.65))
+                Text(l.titre).font(.dm(.title3, .bold)).lineLimit(3).accessibilityIdentifier("trouve")
+                Text(l.auteur).foregroundStyle(Color.encre.opacity(0.8)).lineLimit(2)
+                Text([l.editeur, l.annee].filter { !$0.isEmpty }.joined(separator: " · ")).font(.dm(.caption)).foregroundStyle(Color.encre.opacity(0.65))
             }
             Spacer(minLength: 0)
         }
@@ -109,13 +111,13 @@ struct EcranScan: View {
 
     private func bouton(_ t: String, plein: Bool = false, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
-            Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(plein ? Color(hex: 0x2B1A0C) : Color.papier)
-                .frame(maxWidth: .infinity, minHeight: 48).background(plein ? Color.laiton : Color.panneau, in: RoundedRectangle(cornerRadius: 12))
+            Text(t).font(.dm(.subheadline, .semibold)).foregroundStyle(plein ? Color.white : Color.encre)
+                .frame(maxWidth: .infinity, minHeight: 48).background(plein ? Color.sapin : Color.carte, in: Capsule())
         }.buttonStyle(.plain)
     }
 
     private func rond(_ i: String, _ nom: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Image(systemName: i).font(.headline).foregroundStyle(.white).frame(width: 46, height: 46).background(.black.opacity(0.55), in: Circle()) }
+        Button(action: a) { Image(systemName: i).font(.dm(.headline, .semibold)).foregroundStyle(.white).frame(width: 46, height: 46).background(.black.opacity(0.55), in: Circle()) }
             .buttonStyle(.plain).accessibilityLabel(nom)
     }
 
@@ -125,7 +127,7 @@ struct EcranScan: View {
         if case .recherche = etape { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         if let l = store.parISBN(isbn) { etape = .deja(l); return }
-        etape = .recherche(isbn); statut = .aLire
+        etape = .recherche(isbn); statut = .aLire; tranche = nil
         Task {
             switch await Catalogue.chercher(isbn) {
             case .trouve(let f):
@@ -140,13 +142,13 @@ struct EcranScan: View {
         var l = livre
         l.categorie = categorie; l.statut = statut; l.fini = statut == .lu ? Date() : nil
         derniere = categorie?.uuidString ?? ""
-        store.garder(l, image: img)
+        store.garder(l, image: img, tranche: tranche)
         ajoutes += 1; etape = .attente
     }
 }
 
 struct Camera: UIViewRepresentable {
-    let actif: Bool, lampe: Bool
+    let actif: Bool, pause: Bool, lampe: Bool
     let recu: (String) -> Void
 
     final class Vue: UIView {
@@ -189,6 +191,13 @@ struct Camera: UIViewRepresentable {
                 session.startRunning()
             }
         }
+        /// Libère l'appareil photo pendant qu'on photographie une tranche ou une couverture.
+        func pause(_ oui: Bool) {
+            file.async { [self] in
+                guard appareil != nil else { return }
+                if oui, session.isRunning { session.stopRunning() } else if !oui, !session.isRunning { session.startRunning() }
+            }
+        }
         func arreter() { file.async { [session] in session.stopRunning() } }
         func lampe(_ on: Bool) {
             file.async { [self] in
@@ -211,7 +220,7 @@ struct Camera: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: Vue, context: Context) {
-        context.coordinator.recu = recu; context.coordinator.actif = actif; context.coordinator.lampe(lampe)
+        context.coordinator.recu = recu; context.coordinator.actif = actif; context.coordinator.pause(pause); context.coordinator.lampe(lampe)
     }
     static func dismantleUIView(_ v: Vue, coordinator: Lecteur) { coordinator.arreter() }
 }

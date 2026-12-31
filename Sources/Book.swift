@@ -14,10 +14,10 @@ struct FicheLivre: View {
                     VStack(spacing: 22) {
                         Couverture(livre: l, largeur: 150).padding(.top, 8)
                         VStack(spacing: 5) {
-                            Text(l.titre).font(.system(.title2, design: .serif).bold()).foregroundStyle(Color.papier)
-                            if !l.auteur.isEmpty { Text(l.auteur).foregroundStyle(Color.papier.opacity(0.85)) }
+                            Text(l.titre).font(.dm(.title2, .bold)).foregroundStyle(Color.encre)
+                            if !l.auteur.isEmpty { Text(l.auteur).foregroundStyle(Color.encre.opacity(0.85)) }
                             let infos = [l.editeur, l.annee, l.pages > 0 ? "\(l.pages) pages" : ""].filter { !$0.isEmpty }
-                            if !infos.isEmpty { Text(infos.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.papier.opacity(0.65)) }
+                            if !infos.isEmpty { Text(infos.joined(separator: " · ")).font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.65)) }
                         }
                         .multilineTextAlignment(.center)
                         VStack(alignment: .leading, spacing: 12) {
@@ -35,7 +35,7 @@ struct FicheLivre: View {
                         .bloc()
                         apparence(l)
                         if !l.resume.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) { Text("Résumé").font(.system(.headline, design: .serif)); Text(l.resume).font(.callout).opacity(0.85) }.bloc()
+                            VStack(alignment: .leading, spacing: 8) { Text("Résumé").font(.dm(.headline, .semibold)); Text(l.resume).font(.dm(.callout)).opacity(0.85) }.bloc()
                         }
                         Button(role: .destructive) { supprimer = true } label: { Label("Supprimer de la bibliothèque", systemImage: "trash").frame(minHeight: 44) }
                             .confirmationDialog("Supprimer « \(l.titre) » ?", isPresented: $supprimer, titleVisibility: .visible) {
@@ -43,7 +43,7 @@ struct FicheLivre: View {
                                 Button("Annuler", role: .cancel) {}
                             }
                     }
-                    .foregroundStyle(Color.papier).frame(maxWidth: 600).frame(maxWidth: .infinity).padding(18)
+                    .foregroundStyle(Color.encre).frame(maxWidth: 600).frame(maxWidth: .infinity).padding(18)
                 }
             }
             .background(Fond()).navigationBarTitleDisplayMode(.inline)
@@ -57,7 +57,9 @@ struct FicheLivre: View {
 
     private func apparence(_ l: Livre) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Sur l'étagère").font(.system(.headline, design: .serif))
+            Text("Sur l'étagère").font(.dm(.headline, .semibold))
+            BoutonTranche(existe: l.tranche != nil, pris: { store.poserTranche(id, $0) }, retirer: { store.poserTranche(id, nil) })
+            Divider()
             HStack(alignment: .center, spacing: 18) {
                 Dos(livre: l)
                 VStack(alignment: .leading, spacing: 12) {
@@ -66,7 +68,7 @@ struct FicheLivre: View {
                             Text("Comme les autres").tag(Reliure?.none)
                             ForEach(Reliure.allCases) { Text($0.nom).tag(Reliure?.some($0)) }
                         }
-                    } label: { HStack(spacing: 6) { Text(l.reliure?.nom ?? "Reliure : comme les autres").multilineTextAlignment(.leading); Image(systemName: "chevron.up.chevron.down").font(.caption) }.frame(minHeight: 40) }
+                    } label: { HStack(spacing: 6) { Text(l.reliure?.nom ?? "Reliure : comme les autres").multilineTextAlignment(.leading); Image(systemName: "chevron.up.chevron.down").font(.dm(.caption)) }.frame(minHeight: 40) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6)], spacing: 6) {
                         pastille(l, nil, "Automatique")
                         ForEach(Teintes.liste.indices, id: \.self) { pastille(l, $0, Teintes.liste[$0].0) }
@@ -80,8 +82,8 @@ struct FicheLivre: View {
     private func pastille(_ l: Livre, _ i: Int?, _ nom: String) -> some View {
         Button { store.changer(id) { $0.teinte = i } } label: {
             ZStack {
-                if let i { Circle().fill(Color(hex: Teintes.liste[i].1)) } else { Circle().fill(Color.noyer); Image(systemName: "wand.and.stars").font(.caption) }
-                Circle().stroke(l.teinte == i ? Color.laiton : .white.opacity(0.2), lineWidth: l.teinte == i ? 3 : 1)
+                if let i { Circle().fill(Color(hex: Teintes.liste[i].1)) } else { Circle().fill(Color.brume); Image(systemName: "wand.and.stars").foregroundStyle(Color.encre).font(.dm(.caption)) }
+                Circle().stroke(l.teinte == i ? Color.encre : Color.encre.opacity(0.2), lineWidth: l.teinte == i ? 3 : 1)
             }
             .frame(width: 32, height: 32).frame(width: 36, height: 40)
         }
@@ -90,7 +92,7 @@ struct FicheLivre: View {
 }
 
 extension View {
-    func bloc() -> some View { frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Color.panneau, in: RoundedRectangle(cornerRadius: 14)) }
+    func bloc() -> some View { frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Color.carte, in: RoundedRectangle(cornerRadius: 22)) }
 }
 
 struct ChoixCategorie: View {
@@ -108,7 +110,7 @@ struct ChoixCategorie: View {
                     ForEach(store.d.categories) { Text($0.nom).tag(UUID?.some($0.id)) }
                 }
                 Button { nom = ""; nouvelle = true } label: { Label("Nouvelle catégorie", systemImage: "plus") }
-            } label: { HStack(spacing: 6) { Text(store.nomCategorie(choix)).lineLimit(1); Image(systemName: "chevron.up.chevron.down").font(.caption) }.frame(minHeight: 40) }
+            } label: { HStack(spacing: 6) { Text(store.nomCategorie(choix)).lineLimit(1); Image(systemName: "chevron.up.chevron.down").font(.dm(.caption)) }.frame(minHeight: 40) }
             .accessibilityIdentifier("choix-categorie")
         }
         .alert("Nouvelle catégorie", isPresented: $nouvelle) {

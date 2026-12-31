@@ -7,7 +7,7 @@ final class UITests: XCTestCase {
     func id(_ s: String) -> XCUIElement { app.descendants(matching: .any)[s].firstMatch }
 
     func testParcours() {
-        lancer("-demo", "-reliure", "cuir")
+        lancer("-demo", "-prenom", "Jon")
         XCTAssert(id("croix").waitForExistence(timeout: 15)); sleep(1); shot("1-accueil")
         XCTAssertEqual(app.buttons.matching(identifier: "croix").count, 2)
         id("croix").tap(); sleep(1); shot("2-croix")
@@ -30,11 +30,31 @@ final class UITests: XCTestCase {
     }
 
     func testReliures() {
-        for r in ["toile", "couverture", "texte"] {
+        for r in ["cuir", "toile", "texte"] {
             lancer("-demo", "-reliure", r)
             app.tabBars.buttons["Étagères"].tap(); XCTAssert(id("dos").waitForExistence(timeout: 10)); sleep(1); shot("8-\(r)")
         }
         app.tabBars.buttons["Accueil"].tap(); id("reglages").tap(); sleep(1); shot("9-reglages")
+    }
+
+    func testTranche() {
+        lancer("-demo", "-tranches", "-photoTest")
+        app.tabBars.buttons["Étagères"].tap(); XCTAssert(id("dos").waitForExistence(timeout: 10)); sleep(1); shot("16-vraies-tranches")
+        id("dos").tap(); let b = id("tranche"); XCTAssert(b.waitForExistence(timeout: 5)); if !b.isHittable { app.swipeUp() }; b.tap()
+        app.buttons["Prendre en photo"].tap(); XCTAssert(app.buttons["Valider"].waitForExistence(timeout: 5)); sleep(2); shot("17-recadrage")
+        app.buttons["Valider"].tap(); sleep(1); shot("18-fiche-tranche")
+        app.buttons["Fermer"].tap(); sleep(1); shot("19-etagere-tranche")
+    }
+
+    func testTousLesLivres() {
+        lancer("-demo")
+        app.tabBars.buttons["Rechercher"].tap(); app.buttons["Tous les livres"].tap(); sleep(1); shot("20-tous-vide")
+        let champ = app.searchFields.firstMatch; champ.tap(); champ.typeText("le petit prince\n")
+        XCTAssert(id("trouvaille").waitForExistence(timeout: 40)); sleep(5); shot("21-tous")
+        id("trouvaille").tap(); XCTAssert(id("ajouter").waitForExistence(timeout: 5)); sleep(8); shot("22-trouvaille")
+        id("ajouter").tap(); sleep(1); shot("23-ajoute"); XCTAssertFalse(app.buttons["ajouter"].exists)
+        app.buttons["Fermer"].tap(); sleep(1); app.buttons["Ma bibliothèque"].tap(); sleep(1)
+        XCTAssert(id("ligne").exists)
     }
 
     func testAjout() {

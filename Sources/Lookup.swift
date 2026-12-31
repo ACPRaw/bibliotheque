@@ -38,6 +38,13 @@ enum ISBN {
 
 enum Reponse { case trouve(Fiche), rien, panne }
 
+struct Trouvaille: Identifiable {
+    let id = UUID()
+    var isbn: String
+    var fiche: Fiche
+    var vignette: URL? { fiche.images.first ?? (isbn.isEmpty ? nil : URL(string: "https://covers.openlibrary.org/b/isbn/\(isbn)-M.jpg?default=false")) }
+}
+
 /// Interroge la BnF, Google Livres et Open Library, puis réunit leurs réponses.
 enum Catalogue {
     static let session: URLSession = {
@@ -85,6 +92,11 @@ enum Catalogue {
         if panne { return .panne }
         guard let items = (o as? [String: Any])?["items"] as? [[String: Any]],
               let v = items.first?["volumeInfo"] as? [String: Any] else { return .rien }
+        let f = ficheGoogle(v)
+        return f.titre.isEmpty ? .rien : .trouve(f)
+    }
+
+    private static func ficheGoogle(_ v: [String: Any]) -> Fiche {
         var f = Fiche()
         f.titre = [v["title"] as? String, v["subtitle"] as? String].compactMap { $0 }.joined(separator: " : ")
         f.auteur = (v["authors"] as? [String] ?? []).joined(separator: ", ")
@@ -94,7 +106,7 @@ enum Catalogue {
         f.pages = v["pageCount"] as? Int ?? 0
         if let l = v["imageLinks"] as? [String: String], let t = l["thumbnail"] ?? l["smallThumbnail"],
            let u = URL(string: t.replacingOccurrences(of: "http://", with: "https://").replacingOccurrences(of: "&edge=curl", with: "")) { f.images = [u] }
-        return f.titre.isEmpty ? .rien : .trouve(f)
+        return f
     }
 
     static func openLibrary(_ isbn: String) async -> Reponse {
@@ -120,14 +132,19 @@ enum Catalogue {
                         .init(name: "query", value: q), .init(name: "recordSchema", value: "dublincore"), .init(name: "maximumRecords", value: "1")]
         guard let (d, r) = try? await session.data(from: c.url!), (r as? HTTPURLResponse)?.statusCode == 200 else { return .panne }
         let x = DublinCore(d)
-        guard let t = x.champs["title"]?.first else { return .rien }
-        var f = Fiche()
-        f.titre = titreBnF(t)
-        f.auteur = (x.champs["creator"] ?? []).prefix(2).map(auteurBnF).joined(separator: ", ")
-        f.editeur = (x.champs["publisher"]?.first ?? "").replacingOccurrences(of: #"\s*\([^)]*\)\s*$"#, with: "", options: .regularExpression)
-        f.annee = (x.champs["date"]?.first ?? "").premier(#"\d{4}"#) ?? ""
-        f.pages = Int((x.champs["format"] ?? []).joined(separator: " ").premier(#"\d+(?=\s*(p\.|pages))"#) ?? "") ?? 0
+        let f = ficheBnF(x.notices.first ?? [:])
         return f.titre.isEmpty ? .rien : .trouve(f)
+    }
+
+    private static func ficheBnF(_ champs: [String: [String]]) -> Fiche {
+        var f = Fiche()
+        guard let t = champs["title"]?.first else { return f }
+        f.titre = titreBnF(t)
+        f.auteur = (champs["creator"] ?? []).prefix(2).map(auteurBnF).joined(separator: ", ")
+        f.editeur = (champs["publisher"]?.first ?? "").replacingOccurrences(of: #"\s*\([^)]*\)\s*$"#, with: "", options: .regularExpression)
+        f.annee = (champs["date"]?.first ?? "").premier(#"\d{4}"#) ?? ""
+        f.pages = Int((champs["format"] ?? []).joined(separator: " ").premier(#"\d+(?=\s*(p\.|pages))"#) ?? "") ?? 0
+        return f
     }
 
     static func titreBnF(_ s: String) -> String {
@@ -147,7 +164,8 @@ enum Catalogue {
 }
 
 final class DublinCore: NSObject, XMLParserDelegate {
-    private(set) var champs: [String: [String]] = [:]
+    private(set) var notices: [[String: [String]]] = []
+    private var champs: [String: [String]] = [:]
     private var texte = ""
     init(_ d: Data) {
         super.init()
@@ -157,9 +175,78 @@ final class DublinCore: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCharacters s: String) { texte += s }
     func parser(_ parser: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName: String?) {
         if e.hasPrefix("dc:") { champs[String(e.dropFirst(3)), default: []].append(texte.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if e.hasSuffix(":recordData") { notices.append(champs); champs = [:] }
     }
 }
 
 extension String {
     func premier(_ regex: String) -> String? { range(of: regex, options: .regularExpression).map { String(self[$0]) } }
+}
+
+// MARK: Recherche dans tous les livres
+
+extension Catalogue {
+    /// nil : aucun catalogue n'a répondu.
+    static func explorer(_ texte: String) async -> [Trouvaille]? {
+        async let a = explorerGoogle(texte)
+        async let b = explorerOpenLibrary(texte)
+        async let c = explorerBnF(texte)
+        let r = await [a, b, c]
+        guard r.contains(where: { $0 != nil }) else { return nil }
+        var vus: [String: Int] = [:], out: [Trouvaille] = []
+        for t in r.compactMap({ $0 }).joined() where !t.fiche.titre.isEmpty {
+            let titre = (t.fiche.titre.components(separatedBy: " : ").first ?? t.fiche.titre).simple.filter { $0.isLetter || $0.isNumber }
+            let cle = titre + "|" + t.fiche.auteur.nomDeFamille
+            if let i = vus[cle] {
+                // Même œuvre : on complète ce qui manque sans changer d'édition.
+                if out[i].isbn.isEmpty { out[i].isbn = t.isbn }
+                if out[i].fiche.images.isEmpty { out[i].fiche.images = t.fiche.images }
+                if out[i].fiche.resume.isEmpty { out[i].fiche.resume = t.fiche.resume }
+            } else { vus[cle] = out.count; out.append(t) }
+        }
+        return out
+    }
+
+    private static func url(_ base: String, _ q: [String: String]) -> String {
+        var c = URLComponents(string: base)!
+        c.queryItems = q.map { .init(name: $0.key, value: $0.value) }
+        return c.url!.absoluteString
+    }
+
+    static func explorerGoogle(_ texte: String) async -> [Trouvaille]? {
+        let (o, panne) = await json(url("https://www.googleapis.com/books/v1/volumes", ["q": texte, "maxResults": "20", "country": "FR", "printType": "books"]))
+        if panne { return nil }
+        return ((o as? [String: Any])?["items"] as? [[String: Any]] ?? []).compactMap { $0["volumeInfo"] as? [String: Any] }.map { v in
+            let ids = (v["industryIdentifiers"] as? [[String: String]] ?? []).compactMap { $0["identifier"].flatMap(ISBN.normaliser) }
+            return Trouvaille(isbn: ids.first ?? "", fiche: ficheGoogle(v))
+        }
+    }
+
+    static func explorerOpenLibrary(_ texte: String) async -> [Trouvaille]? {
+        let champs = "title,author_name,first_publish_year,cover_i,isbn,publisher,editions,editions.title,editions.isbn,editions.cover_i,editions.publisher,editions.publish_date"
+        let (o, panne) = await json(url("https://openlibrary.org/search.json", ["q": texte, "fields": champs, "limit": "20", "lang": "fr"]))
+        if panne { return nil }
+        return ((o as? [String: Any])?["docs"] as? [[String: Any]] ?? []).map { v in
+            let e = ((v["editions"] as? [String: Any])?["docs"] as? [[String: Any]])?.first ?? [:]
+            var f = Fiche()
+            f.titre = e["title"] as? String ?? v["title"] as? String ?? ""
+            f.auteur = (v["author_name"] as? [String] ?? []).prefix(2).joined(separator: ", ")
+            f.editeur = (e["publisher"] as? [String])?.first ?? ""
+            f.annee = (v["first_publish_year"] as? Int).map(String.init) ?? ""
+            if let c = e["cover_i"] as? Int ?? v["cover_i"] as? Int, c > 0 { f.images = [URL(string: "https://covers.openlibrary.org/b/id/\(c)-L.jpg")!] }
+            let codes = ((e["isbn"] as? [String] ?? []) + (v["isbn"] as? [String] ?? []).filter { $0.hasPrefix("9782") }).compactMap(ISBN.normaliser)
+            return Trouvaille(isbn: codes.first ?? "", fiche: f)
+        }
+    }
+
+    static func explorerBnF(_ texte: String) async -> [Trouvaille]? {
+        let mots = texte.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "'" || $0 == "-" }
+        let u = url("https://catalogue.bnf.fr/api/SRU", ["version": "1.2", "operation": "searchRetrieve", "recordSchema": "dublincore", "maximumRecords": "30",
+                                                       "query": "bib.anywhere all \"\(mots)\" and bib.doctype any \"a\""])
+        guard let (d, r) = try? await session.data(from: URL(string: u)!), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        let t = DublinCore(d).notices.map { n in
+            Trouvaille(isbn: (n["identifier"] ?? []).filter { $0.hasPrefix("ISBN") }.compactMap { ISBN.normaliser(String($0.dropFirst(4))) }.first ?? "", fiche: ficheBnF(n))
+        }
+        return t.filter { !$0.isbn.isEmpty } + t.filter { $0.isbn.isEmpty }
+    }
 }

@@ -27,18 +27,37 @@ final class Tests: XCTestCase {
             XCTAssertFalse(f.titre.isEmpty); XCTAssertFalse(f.titre.contains("("), f.titre); XCTAssertFalse(f.auteur.isEmpty)
         }
     }
+    func testExplorer() async {
+        for q in ["le petit prince", "harry potter chambre des secrets", "goncourt mathieu enfants après eux", "asterix"] {
+            for (n, r) in [("Google", await Catalogue.explorerGoogle(q)), ("OpenLibrary", await Catalogue.explorerOpenLibrary(q)), ("BnF", await Catalogue.explorerBnF(q))] {
+                print("FICHE [\(q)] \(n): \(r.map { "\($0.count) : " + $0.prefix(4).map { "\($0.fiche.titre) (\($0.fiche.auteur), \($0.isbn))" }.joined(separator: " / ") } ?? "panne")")
+            }
+            let t = await Catalogue.explorer(q) ?? []
+            print("FICHE [\(q)] RETENU \(t.count) : " + t.prefix(8).map { "\($0.fiche.titre) (\($0.fiche.auteur))" }.joined(separator: " / "))
+            XCTAssertFalse(t.isEmpty, q)
+        }
+    }
+    func testTranche() throws {
+        let p = Demo.photo.reduite(1800)
+        let c = try XCTUnwrap(Tranche.detecter(p)); print("FICHE coins \(c)")
+        let r = try XCTUnwrap(Tranche.redresser(p, c))
+        print("FICHE tranche \(r.size)")
+        XCTAssertEqual(r.size.width / r.size.height, 150.0 / 900, accuracy: 0.03)
+        XCTAssertNotNil(UIFont(name: "DMSans-SemiBold", size: 12))
+    }
     @MainActor func testSauvegarde() throws {
         let s = Store()
         let l = Livre(isbn: "x-\(UUID())", titre: "Essai", categorie: s.d.categories.first?.id)
         let img = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 150)).image { c in UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 100, height: 150)) }
-        s.garder(l, image: img)
+        s.garder(l, image: img, tranche: Demo.tranche(l))
+        XCTAssertNotNil(s.livre(l.id)?.tranche)
         XCTAssertNotNil(s.livre(l.id)?.teinteAuto)
         s.statut(l.id, .lu); XCTAssertNotNil(s.livre(l.id)?.fini)
         let u = try s.exporter()
         XCTAssertEqual(try s.importer(u), 0)
         s.supprimer(l.id); XCTAssertNil(s.image(l.id))
         XCTAssertEqual(try s.importer(u), 1)
-        XCTAssertNotNil(s.image(l.id)); XCTAssertEqual(s.livre(l.id)?.categorie, l.categorie)
+        XCTAssertNotNil(s.image(l.id)); XCTAssertNotNil(s.tranche(try XCTUnwrap(s.livre(l.id)))); XCTAssertEqual(s.livre(l.id)?.categorie, l.categorie)
         XCTAssertEqual(Store().livre(l.id)?.statut, .lu)
         s.supprimer(l.id)
     }

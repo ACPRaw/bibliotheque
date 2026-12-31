@@ -6,8 +6,8 @@ struct BibliothequeApp: App {
     init() {
         let a = UINavigationBarAppearance(); a.configureWithTransparentBackground()
         for (k, t) in [("large", UIFont.TextStyle.largeTitle), ("petit", .headline)] {
-            let d = UIFontDescriptor.preferredFontDescriptor(withTextStyle: t).withDesign(.serif)!.withSymbolicTraits(.traitBold)!
-            let attr: [NSAttributedString.Key: Any] = [.font: UIFont(descriptor: d, size: 0), .foregroundColor: UIColor(Color.papier)]
+            let d = UIFontDescriptor.preferredFontDescriptor(withTextStyle: t)
+            let attr: [NSAttributedString.Key: Any] = [.font: UIFont(name: k == "large" ? "DMSans-Bold" : "DMSans-SemiBold", size: d.pointSize) ?? .preferredFont(forTextStyle: t), .foregroundColor: UIColor(Color.encre)]
             if k == "large" { a.largeTitleTextAttributes = attr } else { a.titleTextAttributes = attr }
         }
         UINavigationBar.appearance().largeTitleTextAttributes = a.largeTitleTextAttributes
@@ -16,7 +16,7 @@ struct BibliothequeApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            Racine().environmentObject(store).preferredColorScheme(.dark).tint(.laiton)
+            Racine().environmentObject(store).preferredColorScheme(.light).tint(.sapin).font(.dm(.body)).foregroundStyle(Color.encre)
         }
     }
 }
@@ -38,7 +38,7 @@ struct Racine: View {
 
 struct Fond: View {
     var body: some View {
-        LinearGradient(colors: [Color(hex: 0x3A2417), .noyer, Color(hex: 0x1A0F08)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        Color.brume.ignoresSafeArea()
     }
 }
 
@@ -47,9 +47,9 @@ struct Vide: View {
     var action: (() -> Void)?
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: icone).font(.system(size: 46)).foregroundStyle(Color.laiton)
-            Text(titre).font(.system(.title2, design: .serif).bold()).foregroundStyle(Color.papier)
-            Text(texte).foregroundStyle(Color.papier.opacity(0.75))
+            Image(systemName: icone).font(.system(size: 46)).foregroundStyle(Color.sapin)
+            Text(titre).font(.dm(.title2, .bold)).foregroundStyle(Color.encre)
+            Text(texte).foregroundStyle(Color.encre.opacity(0.75))
             if let action { BoutonScan(action: action).padding(.top, 6) }
         }
         .multilineTextAlignment(.center).frame(maxWidth: 420).padding(28).frame(maxWidth: .infinity)
@@ -60,9 +60,9 @@ struct BoutonScan: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label("Scanner un livre", systemImage: "barcode.viewfinder").font(.headline).foregroundStyle(Color(hex: 0x2B1A0C))
+            Label("Scanner un livre", systemImage: "barcode.viewfinder").font(.dm(.headline, .semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 15)
-                .background(Color.laiton, in: RoundedRectangle(cornerRadius: 14))
+                .background(Color.encre, in: Capsule())
         }
         .buttonStyle(.plain).accessibilityIdentifier("scanner")
     }
@@ -76,7 +76,7 @@ struct Coche: View {
         let lu = livre.statut == .lu
         Button { withAnimation(.snappy) { store.statut(livre.id, lu ? .aLire : .lu) } } label: {
             Image(systemName: lu ? "checkmark.circle.fill" : "circle").font(.system(size: 27))
-                .foregroundStyle(lu ? Color(hex: 0x62C296) : Color.papier.opacity(0.55)).frame(width: 44, height: 44).contentShape(Rectangle())
+                .foregroundStyle(lu ? Color.sapin : Color.encre.opacity(0.55)).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).sensoryFeedback(.success, trigger: lu) { _, n in n }
         .accessibilityLabel(lu ? "Lu" : "Marquer comme lu").accessibilityIdentifier("coche")
@@ -90,6 +90,12 @@ struct Accueil: View {
     @Binding var scan: Bool
     @State private var ouvert: Livre?
     @State private var croix: Livre?
+    @AppStorage("prenom") private var prenom = ""
+    private var salut: String {
+        let h = Calendar.current.component(.hour, from: Date())
+        let s = h >= 18 || h < 5 ? "Bonsoir" : "Bonjour"
+        return prenom.isEmpty ? s : "\(s) \(prenom)"
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -97,21 +103,21 @@ struct Accueil: View {
                     if store.d.livres.isEmpty {
                         Vide(icone: "books.vertical", titre: "Tes étagères sont vides", texte: "Scanne le code-barres au dos d'un livre pour le ranger ici.") { scan = true }.padding(.top, 50)
                     } else {
-                        Text("En cours de lecture").font(.system(.title2, design: .serif).bold()).foregroundStyle(Color.papier)
+                        Text(store.enCours.isEmpty ? "Aucun livre en cours" : "\(store.enCours.count) livre\(store.enCours.count > 1 ? "s" : "") en cours").font(.dm(.body)).foregroundStyle(Color.gris).padding(.top, -10)
                         if store.enCours.isEmpty {
-                            Text("Aucun livre en cours. Ouvre un livre de tes étagères et choisis « En cours ».")
-                                .foregroundStyle(Color.papier.opacity(0.75)).padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.panneau, in: RoundedRectangle(cornerRadius: 14))
+                            Text("Ouvre un livre de tes étagères et choisis « En cours », il apparaîtra ici.")
+                                .foregroundStyle(Color.encre.opacity(0.75)).padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.carte, in: RoundedRectangle(cornerRadius: 14))
                         }
                         ForEach(store.enCours) { l in carte(l) }
                         BoutonScan { scan = true }.padding(.top, 4)
                         Text("\(store.d.livres.count) livre\(store.d.livres.count > 1 ? "s" : ""), dont \(store.lus.count) lu\(store.lus.count > 1 ? "s" : "")")
-                            .font(.subheadline).foregroundStyle(Color.papier.opacity(0.7)).frame(maxWidth: .infinity)
+                            .font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.7)).frame(maxWidth: .infinity)
                     }
                 }
                 .frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.horizontal, 18).padding(.bottom, 24)
             }
-            .background(Fond()).navigationTitle("Bibliothèque")
+            .background(Fond()).navigationTitle(salut)
             .toolbar { NavigationLink { Reglages() } label: { Image(systemName: "gearshape") }.accessibilityLabel("Réglages").accessibilityIdentifier("reglages") }
             .sheet(item: $ouvert) { l in FicheLivre(id: l.id) }
         }
@@ -119,25 +125,30 @@ struct Accueil: View {
 
     private func carte(_ l: Livre) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Couverture(livre: l, largeur: 96)
+            Couverture(livre: l, largeur: 100)
             VStack(alignment: .leading, spacing: 4) {
-                Text(l.titre).font(.system(.title3, design: .serif).bold()).foregroundStyle(Color.papier).lineLimit(3).padding(.trailing, 34)
-                Text(l.auteur).font(.subheadline).foregroundStyle(Color.papier.opacity(0.75)).lineLimit(2)
+                Text(l.titre).font(.dm(.title3, .semibold)).foregroundStyle(Color.encre).lineLimit(3)
+                Text(l.auteur).font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.75)).lineLimit(2)
                 Spacer(minLength: 6)
-                Button { withAnimation(.snappy) { store.statut(l.id, .lu) } } label: {
-                    Label("J'ai fini ce livre", systemImage: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).frame(minHeight: 40).background(Color.ruban, in: Capsule())
+                HStack(spacing: 8) {
+                    Button { withAnimation(.snappy) { store.statut(l.id, .lu) } } label: {
+                        Label("Fini", systemImage: "checkmark").font(.dm(.subheadline, .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 20).frame(height: 44).background(Color.sapin, in: Capsule())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("J'ai fini \(l.titre)").accessibilityIdentifier("fini")
+                    boutonCroix(l)
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("fini")
             }
-            .frame(maxWidth: .infinity, minHeight: 144, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 150, alignment: .leading)
         }
-        .padding(14).background(Color.panneau, in: RoundedRectangle(cornerRadius: 16)).contentShape(Rectangle())
+        .padding(16).background(Color.carte, in: RoundedRectangle(cornerRadius: 24)).shadow(color: Color.encre.opacity(0.08), radius: 9, y: 6).contentShape(Rectangle())
         .onTapGesture { ouvert = l }
-        .overlay(alignment: .topTrailing) {
+    }
+
+    private func boutonCroix(_ l: Livre) -> some View {
             Button { croix = l } label: {
-                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.papier)
-                    .frame(width: 30, height: 30).background(.black.opacity(0.35), in: Circle()).frame(width: 46, height: 46).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.encre)
+                    .frame(width: 44, height: 44).background(Color.brume, in: Circle())
             }
             .buttonStyle(.plain).accessibilityLabel("Retirer \(l.titre)").accessibilityIdentifier("croix")
             .confirmationDialog(l.titre, isPresented: .init(get: { croix?.id == l.id }, set: { if !$0 { croix = nil } }), titleVisibility: .visible) {
@@ -146,7 +157,6 @@ struct Accueil: View {
                 Button("Supprimer de la bibliothèque", role: .destructive) { withAnimation { store.supprimer(l.id) } }
                 Button("Annuler", role: .cancel) {}
             }
-        }
     }
 }
 
@@ -198,8 +208,8 @@ struct EcranEtageres: View {
 
     private func puce(_ nom: String, _ id: UUID?) -> some View {
         Button { withAnimation(.snappy) { filtre = id } } label: {
-            Text(nom).font(.subheadline.weight(.medium)).foregroundStyle(filtre == id ? Color(hex: 0x2B1A0C) : Color.papier)
-                .padding(.horizontal, 14).frame(minHeight: 38).background(filtre == id ? Color.laiton : Color.panneau, in: Capsule())
+            Text(nom).font(.dm(.subheadline, .medium)).foregroundStyle(filtre == id ? Color.white : Color.encre)
+                .padding(.horizontal, 14).frame(minHeight: 38).background(filtre == id ? Color.sapin : Color.carte, in: Capsule())
         }
         .buttonStyle(.plain).accessibilityAddTraits(filtre == id ? .isSelected : [])
     }
@@ -226,7 +236,7 @@ struct Lus: View {
                     List {
                         ForEach(annees, id: \.0) { a in
                             Section { ForEach(a.1) { l in LigneLivre(livre: l) { ouvert = l } } } header: {
-                                Text("\(a.0) · \(a.1.count) livre\(a.1.count > 1 ? "s" : "")").font(.system(.headline, design: .serif)).foregroundStyle(Color.laiton).textCase(nil)
+                                Text("\(a.0) · \(a.1.count) livre\(a.1.count > 1 ? "s" : "")").font(.dm(.headline, .semibold)).foregroundStyle(Color.sapin).textCase(nil)
                             }
                         }
                     }
@@ -249,10 +259,10 @@ struct LigneLivre: View {
                 HStack(spacing: 12) {
                     Couverture(livre: livre, largeur: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(livre.titre).font(.system(.body, design: .serif).weight(.semibold)).foregroundStyle(Color.papier).lineLimit(2)
-                        Text(livre.auteur).font(.subheadline).foregroundStyle(Color.papier.opacity(0.75)).lineLimit(1)
+                        Text(livre.titre).font(.dm(.body, .semibold)).foregroundStyle(Color.encre).lineLimit(2)
+                        Text(livre.auteur).font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.75)).lineLimit(1)
                         Text(livre.statut == .enCours ? "\(store.nomCategorie(livre.categorie)) · En cours" : store.nomCategorie(livre.categorie))
-                            .font(.caption).foregroundStyle(Color.laiton).lineLimit(1)
+                            .font(.dm(.caption)).foregroundStyle(Color.sapin).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -261,43 +271,6 @@ struct LigneLivre: View {
             .buttonStyle(.plain).accessibilityIdentifier("ligne")
             Coche(livre: livre)
         }
-        .listRowBackground(Color.panneau)
-    }
-}
-
-// MARK: Recherche
-
-struct Chercher: View {
-    @EnvironmentObject var store: Store
-    @State private var texte = ""
-    @State private var statut: Statut?
-    @State private var ouvert: Livre?
-    private var resultats: [Livre] {
-        let mots = texte.simple.split(separator: " ")
-        return store.d.livres.filter { l in
-            guard statut == nil || l.statut == statut else { return false }
-            let foin = "\(l.titre) \(l.auteur) \(l.editeur) \(l.isbn) \(l.annee) \(store.nomCategorie(l.categorie))".simple
-            return mots.allSatisfy { foin.contains($0) }
-        }.sorted { $0.titre.simple < $1.titre.simple }
-    }
-    var body: some View {
-        NavigationStack {
-            List {
-                Picker("Statut", selection: $statut) {
-                    Text("Tous").tag(Statut?.none)
-                    ForEach(Statut.allCases) { Text($0.nom).tag(Statut?.some($0)) }
-                }
-                .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
-                if resultats.isEmpty {
-                    Vide(icone: "magnifyingglass", titre: "Aucun livre trouvé", texte: store.d.livres.isEmpty ? "Ta bibliothèque est encore vide." : "Essaie un autre titre, un auteur ou une catégorie.")
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(resultats) { l in LigneLivre(livre: l) { ouvert = l } }
-            }
-            .scrollContentBackground(.hidden).background(Fond()).navigationTitle("Rechercher")
-            .searchable(text: $texte, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titre, auteur, catégorie, ISBN")
-            .autocorrectionDisabled()
-            .sheet(item: $ouvert) { l in FicheLivre(id: l.id) }
-        }
+        .listRowBackground(Color.carte)
     }
 }
