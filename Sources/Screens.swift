@@ -32,6 +32,7 @@ struct Racine: View {
             Chercher().tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(3)
         }
         .fullScreenCover(isPresented: $scan) { EcranScan() }
+        .onOpenURL { u in store.erreur = store.importerEtDire(u) }
         .alert("Bibliothèque", isPresented: .init(get: { store.erreur != nil }, set: { if !$0 { store.erreur = nil } })) { Button("OK") {} } message: { Text(store.erreur ?? "") }
     }
 }

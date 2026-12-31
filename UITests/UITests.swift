@@ -37,6 +37,11 @@ final class UITests: XCTestCase {
         app.tabBars.buttons["Accueil"].tap(); id("reglages").tap(); sleep(1); shot("9-reglages")
     }
 
+    func testImport() {
+        lancer("-demo"); id("reglages").tap(); app.swipeUp(); sleep(1); shot("50-reglages-bas")
+        app.buttons["Importer un fichier JSON"].tap(); sleep(4); shot("51-fichiers")
+    }
+
     func testTranche() {
         lancer("-demo", "-tranches", "-photoTest")
         app.tabBars.buttons["Étagères"].tap(); XCTAssert(id("dos").waitForExistence(timeout: 10)); sleep(1); shot("16-vraies-tranches")

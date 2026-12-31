@@ -60,6 +60,20 @@ final class Tests: XCTestCase {
         let livres = Demo.etagere.joined().map { Livre(titre: $0.0, auteur: $0.1) }
         XCTAssertEqual(r.flatMap(\.tranches).map { t in livres.first { $0.id == Rapprochement.possede(t.lignes, livres) }?.titre }, livres.map(\.titre))
     }
+    @MainActor func testImports() throws {
+        let s = Store(), avant = Set(s.d.livres.map(\.id))
+        defer { for l in s.d.livres where !avant.contains(l.id) { s.supprimer(l.id) } }
+        func fichier(_ t: String) throws -> URL { let u = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json"); try Data(t.utf8).write(to: u); return u }
+        let k = Int.random(in: 1000...9999)
+        // Liste venue d'ailleurs, clés en français ou en anglais, avec BOM.
+        XCTAssertEqual(try s.importer(fichier("\u{FEFF}[{\"title\":\"Essai A\(k)\",\"authors\":[\"Jean Test\"],\"rating\":4,\"status\":\"read\"},{\"Titre\":\"Essai B\(k)\",\"Auteur\":\"Anne Test\",\"Pages\":\"210\",\"Catégorie\":\"Romans\"}]")), 2)
+        let a = try XCTUnwrap(s.d.livres.first { $0.titre == "Essai A\(k)" }); XCTAssertEqual(a.auteur, "Jean Test"); XCTAssertEqual(a.statut, .lu)
+        let b = try XCTUnwrap(s.d.livres.first { $0.titre == "Essai B\(k)" }); XCTAssertEqual(b.pages, 210); XCTAssertEqual(s.nomCategorie(b.categorie), "Romans")
+        XCTAssertEqual(try s.importer(fichier("{\"books\":[{\"title\":\"Essai A\(k)\",\"author\":\"Jean Test\"},{\"title\":\"Essai C\(k)\"}]}")), 1)
+        // Fichier interne sans couvertures, et champs manquants.
+        XCTAssertEqual(try s.importer(fichier("{\"livres\":[{\"id\":\"\(UUID())\",\"titre\":\"Essai D\(k)\",\"statut\":\"enCours\"}],\"categories\":[]}")), 1)
+        XCTAssertTrue(s.importerEtDire(try fichier("bonjour")).contains("JSON")); XCTAssertTrue(s.importerEtDire(try fichier("{\"a\":1}")).contains("aucun livre"))
+    }
     @MainActor func testSauvegarde() throws {
         let s = Store()
         let l = Livre(isbn: "x-\(UUID())", titre: "Essai", categorie: s.d.categories.first?.id)

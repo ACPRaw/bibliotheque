@@ -287,20 +287,29 @@ final class Store: ObservableObject {
         return url
     }
 
+    /// Importe un fichier et dit en clair ce qui s'est passé.
+    func importerEtDire(_ url: URL) -> String {
+        do {
+            let n = try importer(url)
+            return n == 0 ? "Tous les livres de ce fichier étaient déjà dans ta bibliothèque." : "\(n) livre\(n > 1 ? "s ajoutés" : " ajouté") à ta bibliothèque."
+        } catch let e as Import.Erreur { return e.texte }
+        catch { return "Le fichier « \(url.lastPathComponent) » n'a pas pu être lu : \(error.localizedDescription)" }
+    }
+
     /// Ajoute les livres absents ; ne supprime rien de ce qui est déjà là.
     func importer(_ url: URL) throws -> Int {
         let acces = url.startAccessingSecurityScopedResource()
         defer { if acces { url.stopAccessingSecurityScopedResource() } }
-        let s = try JSONDecoder().decode(Sauvegarde.self, from: Data(contentsOf: url))
+        let s = try Import.lire(Data(contentsOf: url))
         var ids: [UUID: UUID] = [:]
         for c in s.donnees.categories {
             if let deja = d.categories.first(where: { $0.id == c.id || $0.nom.simple == c.nom.simple }) { ids[c.id] = deja.id }
             else { d.categories.append(c); ids[c.id] = c.id }
         }
         var livres: [UUID: UUID] = [:]
-        for l in s.donnees.livres { livres[l.id] = livre(l.id)?.id ?? parISBN(l.isbn)?.id ?? l.id }
+        for l in s.donnees.livres { livres[l.id] = livre(l.id)?.id ?? possede(l.isbn, l.titre, l.auteur)?.id ?? l.id }
         var n = 0
-        for var l in s.donnees.livres where livre(l.id) == nil && parISBN(l.isbn) == nil {
+        for var l in s.donnees.livres where livre(l.id) == nil && possede(l.isbn, l.titre, l.auteur) == nil {
             l.categorie = l.categorie.flatMap { ids[$0] }
             for x in ["", "-tranche"] { if let data = s.couvertures[l.id.uuidString + x] { try? data.write(to: chemin(l.id, x), options: .atomic) } }
             d.livres.append(l); n += 1
