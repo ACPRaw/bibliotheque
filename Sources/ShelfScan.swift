@@ -239,8 +239,11 @@ enum LecteurEtagere {
                 let aGauche = xg < petit.cx, g = min(xg, petit.cx), d = max(xg, petit.cx), (y0, y1) = portee(e, g)
                 var x0 = g + 0.5 * (aGauche ? grand : petit).epaisseur, x1 = d - 0.5 * (aGauche ? petit : grand).epaisseur
                 let serre = x1 - x0 < 0.004
+                // Deux textes de même taille côte à côte sont souvent deux livres serrés : on est moins exigeant sur le bord.
+                let pareils = min(a.epaisseur, b.epaisseur) > 0.7 * ep
                 if x1 < x0 { x0 = (x0 + x1) / 2; x1 = x0 }
-                return c.meilleur(x0, x1, petit.cy, grand.pente, min(y0, max(a.y0, b.y0)), max(y1, min(a.y1, b.y1))).note < (serre ? 0.7 : 0.55)
+                if pareils, serre { x0 -= 0.002; x1 += 0.002 }
+                return c.meilleur(x0, x1, petit.cy, grand.pente, min(y0, max(a.y0, b.y0)), max(y1, min(a.y1, b.y1))).note < (pareils ? 0.5 : serre ? 0.7 : 0.55)
             }
             if a.debout != b.debout {
                 let v = a.debout ? a : b, u = a.debout ? b : a, x = v.axe(u.cy)
