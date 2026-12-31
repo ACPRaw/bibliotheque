@@ -64,19 +64,19 @@ final class Tests: XCTestCase {
     func testVraiesPhotos() async throws {
         let ses = URLSession(configuration: { let c = URLSessionConfiguration.ephemeral; c.httpAdditionalHeaders = ["User-Agent": "BibliothequeTest/1.0 (https://github.com/ACPRaw/bibliotheque)"]; return c }())
         var urls: [String] = []
-        for q in ["bookshelf book spines", "étagère livres bibliothèque", "book spines shelf titles"] {
+        for q in ["incategory:Bookshelves", "intitle:bookshelf", "incategory:\"Book spines\"", "intitle:bookshelves", "intitle:bibliothèque intitle:livres"] {
             var c = URLComponents(string: "https://commons.wikimedia.org/w/api.php")!
             c.queryItems = [.init(name: "action", value: "query"), .init(name: "format", value: "json"), .init(name: "generator", value: "search"), .init(name: "gsrnamespace", value: "6"),
-                            .init(name: "gsrsearch", value: q + " filemime:jpeg"), .init(name: "gsrlimit", value: "12"), .init(name: "prop", value: "imageinfo"), .init(name: "iiprop", value: "url|size")]
+                            .init(name: "gsrsearch", value: q + " filemime:jpeg"), .init(name: "gsrlimit", value: "10"), .init(name: "prop", value: "imageinfo"), .init(name: "iiprop", value: "url|size")]
             do {
                 let (d, h) = try await ses.data(from: c.url!)
                 let o = try JSONSerialization.jsonObject(with: d) as? [String: Any]
                 let p = (o?["query"] as? [String: Any])?["pages"] as? [String: [String: Any]] ?? [:]
                 print("FICHE commons \(q) : \((h as? HTTPURLResponse)?.statusCode ?? 0), \(p.count) images")
-                for v in p.values { if let i = (v["imageinfo"] as? [[String: Any]])?.first, let w = i["width"] as? Int, (2000...7000).contains(w), let u = i["url"] as? String { urls.append(u) } }
+                for v in p.values { if let i = (v["imageinfo"] as? [[String: Any]])?.first, let w = i["width"] as? Int, (2000...7000).contains(w), let u = i["url"] as? String { urls.append(u) } }; if urls.count > 40 { break }
             } catch { print("FICHE commons \(q) : \(error)") }
         }
-        for (k, a) in urls.prefix(9).enumerated() {
+        for (k, a) in urls.prefix(14).enumerated() {
             guard let u = URL(string: a), let (d, _) = try? await ses.data(from: u), let img = UIImage(data: d)?.reduite(5000) else { print("FICHE photo \(k) refusée \(a)"); continue }
             let v = ["title": a]
             let t0 = Date(), r = LecteurEtagere.analyser(img)

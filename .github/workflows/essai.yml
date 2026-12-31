@@ -1,0 +1,16 @@
+name: Essai photos
+on: { push: { branches: [essai] } }
+permissions: { contents: write }
+jobs:
+  essai:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate && mkdir -p /tmp/shots
+      - run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'iOS' in k for d in v if d['name'].startswith('iPhone')][-1])")
+          xcodebuild -project Bibliotheque.xcodeproj -scheme Bibliotheque -destination "id=$ID" -derivedDataPath b -only-testing:BibliothequeTests/Tests/testVraiesPhotos -only-testing:BibliothequeTests/Tests/testEtagere test > test.log || true
+          mkdir out; grep -E 'error:|FICHE|Case' test.log > out/test.txt; for f in /tmp/shots/*.png; do sips -s format jpeg -Z 1600 "$f" --out "out/$(basename "$f" .png).jpg" >/dev/null || true; done
+          cd out && git init -q -b sorties-essai && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Essai ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sorties-essai
