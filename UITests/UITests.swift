@@ -47,7 +47,7 @@ final class UITests: XCTestCase {
     }
 
     func testVraieEtagere() {
-        lancer("-demo", "-photoTest", "-vueEnPhoto", "NO")
+        lancer("-demo", "-photoTest")
         app.tabBars.buttons["Étagères"].tap(); app.buttons["Ma vraie étagère"].tap(); sleep(1); shot("30-vraie-vide")
         id("photographier").tap(); XCTAssert(app.buttons["Prendre la photo"].waitForExistence(timeout: 5)); shot("31-conseils"); app.buttons["Prendre la photo"].tap()
         XCTAssert(id("repere").waitForExistence(timeout: 240)); sleep(1); shot("32-resultat"); app.swipeUp(); sleep(1); shot("33-resultat-bas")
@@ -61,7 +61,7 @@ final class UITests: XCTestCase {
         let t = id("notes"); t.tap(); t.typeText("Lu en vacances, la fin est superbe."); app.buttons["Enregistrer les notes"].tap(); sleep(1); shot("39-notes")
         id("localiser").tap(); sleep(2); shot("40-localise")
         XCTAssert(id("resultat").label.contains("Planche 1, 8e"), id("resultat").label)
-        app.terminate(); app.launchArguments = ["-vueEnPhoto", "NO"]; app.launch(); app.tabBars.buttons["Rechercher"].tap(); let s = app.searchFields.firstMatch; s.tap(); s.typeText("goriot\n"); sleep(1)
+        app.terminate(); app.launchArguments = []; app.launch(); app.tabBars.buttons["Rechercher"].tap(); let s = app.searchFields.firstMatch; s.tap(); s.typeText("goriot\n"); sleep(1)
         id("ligne").tap(); XCTAssert(id("notes").waitForExistence(timeout: 5)); XCTAssertEqual(id("notes").value as? String, "Lu en vacances, la fin est superbe.")
     }
 

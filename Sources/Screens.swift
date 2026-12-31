@@ -271,7 +271,7 @@ struct LigneLivre: View {
                         Text(livre.auteur).font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.75)).lineLimit(1)
                         Text(livre.statut == .enCours ? "\(store.nomCategorie(livre.categorie)) · En cours" : store.nomCategorie(livre.categorie))
                             .font(.dm(.caption)).foregroundStyle(Color.sapin).lineLimit(1)
-                        if let ou = store.emplacement(livre.id) { Label(ou, systemImage: "location.fill").font(.dm(.caption)).foregroundStyle(Color.gris).lineLimit(1) }
+                        if let ou = store.emplacement(livre.id) { HStack(spacing: 4) { Image(systemName: "location.fill"); Text(ou) }.font(.dm(.caption)).foregroundStyle(Color.gris).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                 }

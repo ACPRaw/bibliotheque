@@ -40,6 +40,7 @@ struct VraieEtagere: View {
                 }
             }
             .scrollDismissesKeyboard(.immediately)
+            .onChange(of: store.localiser, initial: true) { _, l in if l != nil { texte = "" } }
             .onChange(of: t, initial: true) { _, n in
                 if let p = store.planches.first(where: { $0.places.contains { n.contains($0.id) } }) { withAnimation { ecran.scrollTo(p.id, anchor: .center) } }
             }
@@ -75,7 +76,7 @@ struct VraieEtagere: View {
 
     private func resume(_ t: Set<UUID>) -> String {
         if t.count > 1 { return "\(t.count) livres clignotent" }
-        for p in store.planches { if let i = p.places.firstIndex(where: { t.contains($0.id) }) { return "\(p.nom), \(i == 0 ? "1er" : "\(i + 1)e") livre en partant de la gauche" } }
+        for p in store.planches { if let i = p.places.firstIndex(where: { t.contains($0.id) }) { return (store.localiser.flatMap(store.livre).map { "\($0.titre) : " } ?? "") + "\(p.nom), \(i == 0 ? "1er" : "\(i + 1)e") livre en partant de la gauche" } }
         return "Ce livre n'est pas sur ta vraie étagère"
     }
 }
@@ -387,7 +388,7 @@ struct ScanEtagere: View {
         return HStack(spacing: 12) {
             Button { corrige = x } label: {
                 HStack(spacing: 12) {
-                    if let m = morceau(x.cadre) { Image(uiImage: m).resizable().scaledToFill().frame(width: 34, height: 74).clipShape(RoundedRectangle(cornerRadius: 4)) }
+                    if let m = morceau(x.cadre) { Image(uiImage: m).resizable().scaledToFit().frame(width: 34, height: 92).clipShape(RoundedRectangle(cornerRadius: 4)) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l?.titre ?? x.neuf?.fiche.titre ?? (x.titre.isEmpty ? "Texte illisible" : x.titre)).font(.dm(.body, .semibold)).lineLimit(2)
                         Text(l?.auteur ?? x.neuf?.fiche.auteur ?? "").font(.dm(.subheadline)).foregroundStyle(Color.gris).lineLimit(1)

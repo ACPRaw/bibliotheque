@@ -11,7 +11,36 @@ enum LecteurEtagere {
         guard let cg = image.cgImage else { return [] }
         let lignes = lire(cg, avance)
         guard !lignes.isEmpty, let c = Contours(cg) else { return [] }
-        return rangs(lignes, c).map { decouper($0.0, $0.1, c) }.filter { !$0.tranches.isEmpty }
+        return rangs(lignes, c).map { zone, dedans in
+            let premier = decouper(zone, dedans, c)
+            // Un livre sans texte entre deux autres : on le relit de près.
+            let trous = trous(premier)
+            var plus: [Ligne] = []
+            for t in trous {
+                let m = t.insetBy(dx: -0.08 * t.width, dy: 0).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                guard let b = cg.cropping(to: CGRect(x: m.minX * Double(cg.width), y: m.minY * Double(cg.height), width: m.width * Double(cg.width), height: m.height * Double(cg.height)).integral) else { continue }
+                plus += lire(b) { _ in }.map { l in
+                    var l = l
+                    l.cadre = CGRect(x: m.minX + l.cadre.minX * m.width, y: m.minY + l.cadre.minY * m.height, width: l.cadre.width * m.width, height: l.cadre.height * m.height)
+                    return l
+                }.filter { t.contains(CGPoint(x: $0.cadre.midX, y: $0.cadre.midY)) }
+            }
+            var rang = plus.isEmpty ? premier : decouper(zone, dedans + plus, c)
+            // Toujours illisible : on garde sa place, à compléter à la main.
+            rang.tranches += self.trous(rang).map { Tranche(cadre: $0, lignes: []) }
+            rang.tranches.sort { $0.cadre.minX < $1.cadre.minX }
+            return rang
+        }.filter { !$0.tranches.isEmpty }
+    }
+
+    /// Espaces vides entre deux livres, de la taille d'un livre.
+    static func trous(_ r: Rang) -> [CGRect] {
+        guard r.tranches.count > 1 else { return [] }
+        let l = r.tranches.map(\.cadre.width).sorted(), normal = l[l.count / 2]
+        return zip(r.tranches, r.tranches.dropFirst()).compactMap { a, b in
+            let w = b.cadre.minX - a.cadre.maxX
+            return w > 0.5 * normal ? CGRect(x: a.cadre.maxX, y: r.zone.minY, width: w, height: r.zone.height) : nil
+        }
     }
 
     // MARK: Texte, lu dans les trois sens
@@ -222,7 +251,7 @@ enum Rapprochement {
         var mieux: (UUID, Double)?
         for l in livres {
             let n = noter(l.titre, l.auteur, lu), long = mots(l.titre).joined().count >= 5
-            let sur = n.titre >= 0.75 && (long || n.auteur), probable = n.titre >= 0.5 && n.auteur
+            let sur = n.titre >= 0.75 && (long || n.auteur), probable = n.titre >= 0.5 && n.couverture >= 0.6 && (long || n.auteur)
             if sur || probable, n.total > (mieux?.1 ?? 0) { mieux = (l.id, n.total) }
         }
         return mieux?.0

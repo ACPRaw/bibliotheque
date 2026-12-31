@@ -62,13 +62,23 @@ final class Tests: XCTestCase {
     }
     /// Vraies photos de bibliothèques (Wikimedia Commons) : résultat à regarder, sans exigence.
     func testVraiesPhotos() async throws {
-        var c = URLComponents(string: "https://commons.wikimedia.org/w/api.php")!
-        c.queryItems = [.init(name: "action", value: "query"), .init(name: "format", value: "json"), .init(name: "generator", value: "search"), .init(name: "gsrnamespace", value: "6"),
-                        .init(name: "gsrsearch", value: "livres étagère bibliothèque dos filetype:bitmap filew:>2500"), .init(name: "gsrlimit", value: "8"), .init(name: "prop", value: "imageinfo"), .init(name: "iiprop", value: "url|size"), .init(name: "iiurlwidth", value: "3000")]
-        guard let (d, _) = try? await Catalogue.session.data(from: c.url!), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let p = (o["query"] as? [String: Any])?["pages"] as? [String: [String: Any]] else { print("FICHE commons injoignable"); return }
-        for (k, v) in p.values.prefix(6).enumerated() {
-            guard let i = (v["imageinfo"] as? [[String: Any]])?.first, let u = (i["thumburl"] as? String ?? i["url"] as? String).flatMap(URL.init), let (d, _) = try? await URLSession.shared.data(from: u), let img = UIImage(data: d)?.reduite(3000) else { continue }
+        let ses = URLSession(configuration: { let c = URLSessionConfiguration.ephemeral; c.httpAdditionalHeaders = ["User-Agent": "BibliothequeTest/1.0 (https://github.com/ACPRaw/bibliotheque)"]; return c }())
+        var urls: [String] = []
+        for q in ["bookshelf book spines", "étagère livres bibliothèque", "book spines shelf titles"] {
+            var c = URLComponents(string: "https://commons.wikimedia.org/w/api.php")!
+            c.queryItems = [.init(name: "action", value: "query"), .init(name: "format", value: "json"), .init(name: "generator", value: "search"), .init(name: "gsrnamespace", value: "6"),
+                            .init(name: "gsrsearch", value: q + " filemime:jpeg"), .init(name: "gsrlimit", value: "12"), .init(name: "prop", value: "imageinfo"), .init(name: "iiprop", value: "url|size")]
+            do {
+                let (d, h) = try await ses.data(from: c.url!)
+                let o = try JSONSerialization.jsonObject(with: d) as? [String: Any]
+                let p = (o?["query"] as? [String: Any])?["pages"] as? [String: [String: Any]] ?? [:]
+                print("FICHE commons \(q) : \((h as? HTTPURLResponse)?.statusCode ?? 0), \(p.count) images")
+                for v in p.values { if let i = (v["imageinfo"] as? [[String: Any]])?.first, let w = i["width"] as? Int, (2000...7000).contains(w), let u = i["url"] as? String { urls.append(u) } }
+            } catch { print("FICHE commons \(q) : \(error)") }
+        }
+        for (k, a) in urls.prefix(9).enumerated() {
+            guard let u = URL(string: a), let (d, _) = try? await ses.data(from: u), let img = UIImage(data: d)?.reduite(5000) else { print("FICHE photo \(k) refusée \(a)"); continue }
+            let v = ["title": a]
             let t0 = Date(), r = LecteurEtagere.analyser(img)
             print("FICHE photo \(k) \(v["title"] ?? "") \(Int(Date().timeIntervalSince(t0))) s")
             for (n, g) in r.enumerated() { print("FICHE   \(k).\(n) : " + g.tranches.map { $0.lignes.joined(separator: " + ") }.joined(separator: " | ").prefix(900)) }
