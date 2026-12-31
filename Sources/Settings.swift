@@ -13,13 +13,13 @@ struct Reglages: View {
         List {
             Section {
                 HStack(alignment: .bottom, spacing: 1.5) { ForEach(exemple) { Dos(livre: neutre($0)) } }
-                    .frame(maxWidth: .infinity).padding(.top, 10).listRowBackground(Color.carte).listRowInsets(.init())
+                    .frame(maxWidth: .infinity).padding(.top, 14).listRowBackground(Color(hex: 0xD6E1DB)).listRowInsets(.init())
                     .accessibilityHidden(true)
                 Picker("Reliure des livres", selection: $reliure) { ForEach(Reliure.allCases) { Text($0.nom).tag($0) } }
                     .pickerStyle(.inline).labelsHidden().listRowBackground(Color.carte)
                 Toggle("Afficher les vraies tranches", isOn: $vraies).listRowBackground(Color.carte)
             } header: { titre("Reliure des livres") } footer: {
-                Text("Une tranche photographiée remplace la reliure du livre. « Couverture » habille le dos avec l'image du livre. Tu peux aussi choisir une reliure et une couleur différentes sur la fiche de chaque livre.")
+                Text("Une tranche photographiée remplace la reliure du livre. « Couverture » habille le dos avec l'image du livre. Tu peux aussi choisir une reliure et une couleur différentes sur la fiche de chaque livre.").font(.dm(.caption)).foregroundStyle(Color.gris)
             }
             Section { TextField("Ton prénom", text: $prenom).textContentType(.givenName).accessibilityIdentifier("prenom").listRowBackground(Color.carte) } header: { titre("Prénom affiché à l'accueil") }
             Section { NavigationLink("Gérer les catégories") { Categories() }.listRowBackground(Color.carte) } header: { titre("Rangement") }
@@ -30,7 +30,7 @@ struct Reglages: View {
                     Button { importer = true } label: { Label("Restaurer une sauvegarde", systemImage: "arrow.counterclockwise") }
                 }.listRowBackground(Color.carte)
             } header: { titre("Sauvegarde") } footer: {
-                Text("Tes livres restent sur cet appareil. Garde une sauvegarde dans Fichiers : supprimer l'application efface la bibliothèque.")
+                Text("Tes livres restent sur cet appareil. Garde une sauvegarde dans Fichiers : supprimer l'application efface la bibliothèque.").font(.dm(.caption)).foregroundStyle(Color.gris)
             }
         }
         .scrollContentBackground(.hidden).background(Fond()).navigationTitle("Réglages").navigationBarTitleDisplayMode(.inline)
@@ -67,7 +67,7 @@ struct Categories: View {
                 }
                 .onDelete { s in s.map { store.d.categories[$0].id }.forEach(store.supprimerCategorie) }
                 .onMove(perform: store.deplacerCategories)
-            } footer: { Text("Touche une catégorie pour la renommer. Si tu en supprimes une, ses livres passent dans « Sans catégorie ».") }
+            } footer: { Text("Touche une catégorie pour la renommer. Si tu en supprimes une, ses livres passent dans « Sans catégorie ».").font(.dm(.caption)).foregroundStyle(Color.gris) }
         }
         .scrollContentBackground(.hidden).background(Fond()).navigationTitle("Catégories").navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -28,7 +28,7 @@ final class Tests: XCTestCase {
         }
     }
     func testExplorer() async {
-        for q in ["le petit prince", "harry potter chambre des secrets", "goncourt mathieu enfants après eux", "asterix"] {
+        for q in ["le petit prince", "harry potter chambre des secrets", "leurs enfants après eux", "asterix"] {
             for (n, r) in [("Google", await Catalogue.explorerGoogle(q)), ("OpenLibrary", await Catalogue.explorerOpenLibrary(q)), ("BnF", await Catalogue.explorerBnF(q))] {
                 print("FICHE [\(q)] \(n): \(r.map { "\($0.count) : " + $0.prefix(4).map { "\($0.fiche.titre) (\($0.fiche.auteur), \($0.isbn))" }.joined(separator: " / ") } ?? "panne")")
             }

@@ -204,7 +204,10 @@ extension Catalogue {
                 if out[i].fiche.resume.isEmpty { out[i].fiche.resume = t.fiche.resume }
             } else { vus[cle] = out.count; out.append(t) }
         }
-        return out
+        // D'abord les livres dont le titre ou l'auteur contient tous les mots tapés, donc plutôt en français.
+        let mots = texte.simple.split { !$0.isLetter && !$0.isNumber }
+        func exact(_ t: Trouvaille) -> Bool { let f = "\(t.fiche.titre) \(t.fiche.auteur)".simple; return mots.allSatisfy { f.contains($0) } }
+        return out.filter(exact) + out.filter { !exact($0) }
     }
 
     private static func url(_ base: String, _ q: [String: String]) -> String {

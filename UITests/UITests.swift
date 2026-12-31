@@ -53,7 +53,7 @@ final class UITests: XCTestCase {
         XCTAssert(id("trouvaille").waitForExistence(timeout: 40)); sleep(5); shot("21-tous")
         id("trouvaille").tap(); XCTAssert(id("ajouter").waitForExistence(timeout: 5)); sleep(8); shot("22-trouvaille")
         id("ajouter").tap(); sleep(1); shot("23-ajoute"); XCTAssertFalse(app.buttons["ajouter"].exists)
-        app.buttons["Fermer"].tap(); sleep(1); app.buttons["Ma bibliothèque"].tap(); sleep(1)
+        app.navigationBars.buttons.matching(identifier: "Fermer").allElementsBoundByIndex.last { $0.isHittable }!.tap(); sleep(1); app.buttons["Ma bibliothèque"].tap(); sleep(1)
         XCTAssert(id("ligne").exists)
     }
 
