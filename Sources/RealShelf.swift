@@ -172,21 +172,31 @@ struct PlancheVue: View {
             ZStack(alignment: .topLeading) {
                 Image(uiImage: i).resizable().frame(width: w, height: h)
                 if cherche { Color.black.opacity(0.45).frame(width: w, height: h) }
+                ForEach(planche.places.filter { trouves.contains($0.id) }) { p in
+                    let forme = Penche(place: p, zone: z)
+                    Image(uiImage: i).resizable().frame(width: w, height: h).clipShape(forme).allowsHitTesting(false)
+                    Lueur(forme: forme).frame(width: w, height: h)
+                }
+                // Zones à toucher, l'une après l'autre sans se chevaucher.
                 HStack(spacing: 0) {
+                    let bords = bornes(z)
                     ForEach(Array(planche.places.enumerated()), id: \.element.id) { k, p in
-                        let avant = k == 0 ? 0 : planche.places[k - 1].rect.maxX
-                        Color.clear.frame(width: max(0, (p.rect.minX - avant) * w), height: h)
-                        Button { toucher(p) } label: {
-                            ZStack {
-                                if trouves.contains(p.id), let m = store.morceau(planche.photo, p.rect) { Image(uiImage: m).resizable() } else { Color.white.opacity(0.001) }
-                            }.frame(width: max(4, p.rect.width * w), height: h)
-                        }
-                        .buttonStyle(.plain).modifier(Clignote(actif: trouves.contains(p.id), attenue: false)).id(p.id)
+                        Color.clear.frame(width: max(0, bords[k].0 - (k == 0 ? 0 : bords[k - 1].1)) * w, height: h)
+                        Button { toucher(p) } label: { Color.white.opacity(0.001).frame(width: max(1, (bords[k].1 - bords[k].0) * w), height: h) }
+                        .buttonStyle(.plain).id(p.id)
                         .accessibilityLabel(p.livre.flatMap(store.livre)?.titre ?? "Livre non reconnu")
                     }
                 }
             }
             .padding(.top, 8)
+        }
+    }
+
+    private func bornes(_ z: CGRect) -> [(Double, Double)] {
+        var fin = 0.0
+        return planche.places.map { p in
+            let a = max(fin, (p.rect.minX - z.minX) / z.width), b = max(a, (p.rect.maxX - z.minX) / z.width)
+            fin = b; return (a, b)
         }
     }
 
@@ -199,6 +209,28 @@ struct PlancheVue: View {
     private func toucher(_ p: Place) { if let l = p.livre.flatMap(store.livre) { ouvrir(l) } else { corrige = p } }
     private func bouger(_ p: Place, _ pas: Int) {
         withAnimation { store.changerPlanche(planche.id) { q in if let i = q.places.firstIndex(where: { $0.id == p.id }), q.places.indices.contains(i + pas) { q.places.swapAt(i, i + pas) } } }
+    }
+}
+
+/// Le contour d'un livre sur la photo, incliné comme lui.
+struct Penche: Shape {
+    let place: Place, zone: CGRect
+    func path(in r: CGRect) -> Path {
+        let c = place.rect, d = (place.pente ?? 0) * c.height / 2
+        func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: (x - zone.minX) / zone.width * r.width, y: (y - zone.minY) / zone.height * r.height) }
+        return Path { q in q.addLines([p(c.minX - d, c.minY), p(c.maxX - d, c.minY), p(c.maxX + d, c.maxY), p(c.minX + d, c.maxY)]); q.closeSubpath() }
+    }
+}
+
+struct Lueur: View {
+    @Environment(\.accessibilityReduceMotion) private var calme
+    let forme: Penche
+    private let couleur = Color(hex: 0xFF8A00)
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: calme)) { t in
+            let f = calme ? 1 : 0.5 + 0.5 * sin(t.date.timeIntervalSinceReferenceDate * 7)
+            forme.fill(couleur.opacity(0.35 * f)).overlay(forme.stroke(couleur, lineWidth: 5).opacity(0.25 + 0.75 * f))
+        }.allowsHitTesting(false)
     }
 }
 
@@ -278,7 +310,7 @@ struct ChoixLivre: View {
 
 /// Photo, lecture, vérification, rangement.
 struct ScanEtagere: View {
-    struct Repere: Identifiable { let id = UUID(); var cadre: CGRect; var texte: String; var titre: String; var livre: UUID?; var neuf: Trouvaille?; var garder = true }
+    struct Repere: Identifiable { let id = UUID(); var cadre: CGRect; var texte: String; var titre: String; var livre: UUID?; var neuf: Trouvaille?; var garder = true; var pente = 0.0 }
     struct Rang: Identifiable { let id = UUID(); var zone: CGRect; var reperes: [Repere] }
     enum Etape { case accueil, lecture(Double), identification(Int, Int), resultat, rien }
     @EnvironmentObject var store: Store
@@ -430,12 +462,12 @@ struct ScanEtagere: View {
                 Rang(zone: g.zone, reperes: g.tranches.map { t in
                     let id = Rapprochement.possede(t.lignes, store.d.livres.filter { !pris.contains($0.id) })
                     if let id { pris.insert(id) }
-                    return Repere(cadre: t.cadre, texte: t.lignes.joined(separator: " "), titre: t.lignes.first ?? "", livre: id)
+                    return Repere(cadre: t.cadre, texte: t.lignes.joined(separator: " "), titre: t.lignes.first ?? "", livre: id, pente: t.pente)
                 })
             }
             guard !r.isEmpty else { etape = .rien; return }
             // Les autres : on interroge les catalogues, trois livres à la fois.
-            let reste = zip(r.indices, r).flatMap { a, g in g.reperes.indices.filter { g.reperes[$0].livre == nil }.map { (a, $0) } }
+            let reste = zip(r.indices, r).flatMap { a, g in g.reperes.indices.filter { g.reperes[$0].livre == nil && !g.reperes[$0].texte.isEmpty }.map { (a, $0) } }
             var fait = 0; etape = .identification(0, reste.count)
             let lignes = lus.map { $0.tranches.map(\.lignes) }
             await withTaskGroup(of: (Int, Int, Trouvaille?).self) { groupe in
@@ -464,7 +496,7 @@ struct ScanEtagere: View {
             let places = r.reperes.filter(\.garder).map { x -> Place in
                 var id = x.livre
                 if let t = x.neuf { var l = t.livre; l.categorie = categorie; store.garder(l); neufs.append(l.id); id = l.id }
-                return Place(livre: id, texte: x.titre, cadre: [x.cadre.minX, x.cadre.minY, x.cadre.width, x.cadre.height])
+                return Place(livre: id, texte: x.titre, cadre: [x.cadre.minX, x.cadre.minY, x.cadre.width, x.cadre.height], pente: x.pente)
             }
             return places.isEmpty ? nil : Planche(nom: "Planche \(debut + i + 1)", photo: photo, zone: [r.zone.minX, r.zone.minY, r.zone.width, r.zone.height], places: places)
         }

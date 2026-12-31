@@ -60,38 +60,6 @@ final class Tests: XCTestCase {
         let livres = Demo.etagere.joined().map { Livre(titre: $0.0, auteur: $0.1) }
         XCTAssertEqual(r.flatMap(\.tranches).map { t in livres.first { $0.id == Rapprochement.possede(t.lignes, livres) }?.titre }, livres.map(\.titre))
     }
-    /// Vraies photos de bibliothèques (Wikimedia Commons) : résultat à regarder, sans exigence.
-    func testVraiesPhotos() async throws {
-        let ses = URLSession(configuration: { let c = URLSessionConfiguration.ephemeral; c.httpAdditionalHeaders = ["User-Agent": "BibliothequeTest/1.0 (https://github.com/ACPRaw/bibliotheque)"]; return c }())
-        var urls: [String] = []
-        for q in ["bookshelf book spines", "étagère livres bibliothèque", "book spines shelf titles"] {
-            var c = URLComponents(string: "https://commons.wikimedia.org/w/api.php")!
-            c.queryItems = [.init(name: "action", value: "query"), .init(name: "format", value: "json"), .init(name: "generator", value: "search"), .init(name: "gsrnamespace", value: "6"),
-                            .init(name: "gsrsearch", value: q + " filemime:jpeg"), .init(name: "gsrlimit", value: "12"), .init(name: "prop", value: "imageinfo"), .init(name: "iiprop", value: "url|size")]
-            do {
-                let (d, h) = try await ses.data(from: c.url!)
-                let o = try JSONSerialization.jsonObject(with: d) as? [String: Any]
-                let p = (o?["query"] as? [String: Any])?["pages"] as? [String: [String: Any]] ?? [:]
-                print("FICHE commons \(q) : \((h as? HTTPURLResponse)?.statusCode ?? 0), \(p.count) images")
-                for v in p.values { if let i = (v["imageinfo"] as? [[String: Any]])?.first, let w = i["width"] as? Int, (2000...7000).contains(w), let u = i["url"] as? String { urls.append(u) } }
-            } catch { print("FICHE commons \(q) : \(error)") }
-        }
-        for (k, a) in urls.prefix(9).enumerated() {
-            guard let u = URL(string: a), let (d, _) = try? await ses.data(from: u), let img = UIImage(data: d)?.reduite(5000) else { print("FICHE photo \(k) refusée \(a)"); continue }
-            let v = ["title": a]
-            let t0 = Date(), r = LecteurEtagere.analyser(img)
-            print("FICHE photo \(k) \(v["title"] ?? "") \(Int(Date().timeIntervalSince(t0))) s")
-            for (n, g) in r.enumerated() { print("FICHE   \(k).\(n) : " + g.tranches.map { $0.lignes.joined(separator: " + ") }.joined(separator: " | ").prefix(900)) }
-            let s = UIGraphicsImageRenderer(size: img.size).image { x in
-                img.draw(at: .zero)
-                for (n, g) in r.enumerated() { for t in g.tranches {
-                    UIColor(hue: CGFloat(n) * 0.37.truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1, alpha: 1).setStroke()
-                    let b = UIBezierPath(rect: CGRect(x: t.cadre.minX * img.size.width, y: t.cadre.minY * img.size.height, width: t.cadre.width * img.size.width, height: t.cadre.height * img.size.height)); b.lineWidth = 7; b.stroke()
-                } }
-            }
-            try? s.reduite(1800).pngData()?.write(to: URL(fileURLWithPath: "/tmp/shots/vraie-\(k).png"))
-        }
-    }
     @MainActor func testSauvegarde() throws {
         let s = Store()
         let l = Livre(isbn: "x-\(UUID())", titre: "Essai", categorie: s.d.categories.first?.id)
