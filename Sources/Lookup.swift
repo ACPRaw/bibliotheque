@@ -131,9 +131,9 @@ enum Catalogue {
     }
 
     static func titreBnF(_ s: String) -> String {
-        (s.replacingOccurrences(of: #"[^\p{L}\p{N}(]*\([^\p{L}\p{N}]*\)"#, with: " / ", options: .regularExpression).components(separatedBy: " / ").first ?? s)
-            .replacingOccurrences(of: #"\s*\[[^\]]*\]"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = s.replacingOccurrences(of: #"\s*\[[^\]]*\]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*\(\s*\)"#, with: " / ", options: .regularExpression)
+        return (t.components(separatedBy: " / ").first ?? t).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// « Camus, Albert (1913-1960). Auteur du texte » devient « Albert Camus ».

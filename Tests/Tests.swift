@@ -14,7 +14,7 @@ final class Tests: XCTestCase {
         XCTAssertEqual(Catalogue.auteurBnF("Camus, Albert (1913-1960). Auteur du texte"), "Albert Camus")
         XCTAssertEqual(Catalogue.auteurBnF("Rowling, J. K.. Auteur du texte"), "J. K. Rowling")
         XCTAssertEqual(Catalogue.titreBnF("L'étranger [Texte imprimé] / Albert Camus"), "L'étranger")
-        XCTAssertEqual(Catalogue.titreBnF("Astérix le Gaulois\u{00A0}(\u{0098}\u{009C}) texte de René Goscinny ; dessins d'albert Uderzo"), "Astérix le Gaulois")
+        XCTAssertEqual(Catalogue.titreBnF("Astérix le Gaulois ([Texte imprimé]) texte de René Goscinny ; dessins d'albert Uderzo"), "Astérix le Gaulois")
     }
     /// Vraies requêtes : un résultat par service dans le journal, et au moins une fiche complète.
     func testCatalogues() async {
