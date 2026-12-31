@@ -14,7 +14,7 @@ final class Tests: XCTestCase {
         XCTAssertEqual(Catalogue.auteurBnF("Camus, Albert (1913-1960). Auteur du texte"), "Albert Camus")
         XCTAssertEqual(Catalogue.auteurBnF("Rowling, J. K.. Auteur du texte"), "J. K. Rowling")
         XCTAssertEqual(Catalogue.titreBnF("L'étranger [Texte imprimé] / Albert Camus"), "L'étranger")
-        XCTAssertEqual(Catalogue.titreBnF("Astérix le Gaulois () texte de René Goscinny ; dessins d'albert Uderzo"), "Astérix le Gaulois")
+        XCTAssertEqual(Catalogue.titreBnF("Astérix le Gaulois\u{00A0}(\u{0098}\u{009C}) texte de René Goscinny ; dessins d'albert Uderzo"), "Astérix le Gaulois")
     }
     /// Vraies requêtes : un résultat par service dans le journal, et au moins une fiche complète.
     func testCatalogues() async {
@@ -24,7 +24,7 @@ final class Tests: XCTestCase {
             }
             guard case .trouve(let f) = await Catalogue.chercher(isbn) else { XCTFail("rien pour \(isbn)"); continue }
             print("FICHE \(isbn) RETENU: \(f.titre) | \(f.auteur) | \(f.editeur) | \(f.annee) | \(f.pages) p | image \(f.image?.size.debugDescription ?? "aucune")")
-            XCTAssertFalse(f.titre.isEmpty); XCTAssertFalse(f.auteur.isEmpty)
+            XCTAssertFalse(f.titre.isEmpty); XCTAssertFalse(f.titre.contains("("), f.titre); XCTAssertFalse(f.auteur.isEmpty)
         }
     }
     @MainActor func testSauvegarde() throws {

@@ -131,7 +131,7 @@ enum Catalogue {
     }
 
     static func titreBnF(_ s: String) -> String {
-        (s.replacingOccurrences(of: " ()", with: " / ").components(separatedBy: " / ").first ?? s)
+        (s.replacingOccurrences(of: #"[^\p{L}\p{N}(]*\([^\p{L}\p{N}]*\)"#, with: " / ", options: .regularExpression).components(separatedBy: " / ").first ?? s)
             .replacingOccurrences(of: #"\s*\[[^\]]*\]"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
