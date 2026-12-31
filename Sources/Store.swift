@@ -43,6 +43,10 @@ struct Livre: Identifiable, Codable, Hashable {
     var notes: String?
     /// De 1 à 10.
     var evaluation: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id, isbn, titre, auteur, editeur, annee, pages, resume, categorie, statut, ajoute, fini, reliure, teinte, teinteAuto, tranche, notes, evaluation
+    }
 }
 
 /// Un livre à sa place sur une planche photographiée.
