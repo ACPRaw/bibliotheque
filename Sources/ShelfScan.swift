@@ -31,7 +31,7 @@ enum LecteurEtagere {
             var livres = decouper(e, c)
             // Un vide de la taille d'un livre : on relit ce morceau de près.
             var plus: [Ligne] = []
-            for t in trous(livres, e, c) {
+            for t in trous(livres, e, c, relire: true) {
                 let q = t.cadre.insetBy(dx: -0.1 * t.cadre.width, dy: 0).intersection(tout)
                 plus += lire(cg, q) { _ in }.filter { $0.cx > t.cadre.minX && $0.cx < t.cadre.maxX }
             }
@@ -235,8 +235,12 @@ enum LecteurEtagere {
                 if ecart > 0.5 * (a.epaisseur + b.epaisseur) + 0.9 * ep { return false }
                 let diff = zip(fonds[i], fonds[j]).map { abs($0 - $1) }.max()!
                 if diff > 55 { return false }
-                let g = min(xg, petit.cx), d = max(xg, petit.cx), (y0, y1) = portee(e, g)
-                return c.meilleur(g + 0.3 * (d - g), d - 0.3 * (d - g), petit.cy, grand.pente, min(y0, max(a.y0, b.y0)), max(y1, min(a.y1, b.y1))).note < 0.5
+                // On cherche un bord entre les deux textes, pas sous leurs lettres : une ligne de base ressemble à un trait.
+                let aGauche = xg < petit.cx, g = min(xg, petit.cx), d = max(xg, petit.cx), (y0, y1) = portee(e, g)
+                var x0 = g + 0.5 * (aGauche ? grand : petit).epaisseur, x1 = d - 0.5 * (aGauche ? petit : grand).epaisseur
+                let serre = x1 - x0 < 0.004
+                if x1 < x0 { x0 = (x0 + x1) / 2; x1 = x0 }
+                return c.meilleur(x0, x1, petit.cy, grand.pente, min(y0, max(a.y0, b.y0)), max(y1, min(a.y1, b.y1))).note < (serre ? 0.7 : 0.55)
             }
             if a.debout != b.debout {
                 let v = a.debout ? a : b, u = a.debout ? b : a, x = v.axe(u.cy)
@@ -288,14 +292,14 @@ enum LecteurEtagere {
     }
 
     /// Vides entre deux livres, de la taille d'un livre et bordés par un vrai bord.
-    static func trous(_ t: [Tranche], _ e: Etage, _ c: Contours) -> [Tranche] {
+    static func trous(_ t: [Tranche], _ e: Etage, _ c: Contours, relire: Bool = false) -> [Tranche] {
         guard t.count > 1 else { return [] }
         let l = t.map(\.cadre.width).sorted(), normal = l[l.count / 2]
         return zip(t, t.dropFirst()).compactMap { a, b in
             let w = b.cadre.minX - a.cadre.maxX, y = a.cadre.midY * Double(c.h) / Double(c.l), (y0, y1) = portee(e, a.cadre.maxX)
-            guard w > 0.6 * normal, w < 4 * normal else { return nil }
+            guard w > 0.6 * normal, relire || w < 3 * normal else { return nil }
             let p = a.pente * Double(c.l) / Double(c.h), t = 0.15 * w
-            guard c.meilleur(a.cadre.maxX - t, a.cadre.maxX + t, y, p, y0, y1).note > 0.5 || c.meilleur(b.cadre.minX - t, b.cadre.minX + t, y, p, y0, y1).note > 0.5 else { return nil }
+            guard relire || c.meilleur(a.cadre.maxX - t, a.cadre.maxX + t, y, p, y0, y1).note > 0.5 || c.meilleur(b.cadre.minX - t, b.cadre.minX + t, y, p, y0, y1).note > 0.5 else { return nil }
             return Tranche(cadre: CGRect(x: a.cadre.maxX, y: a.cadre.minY, width: w, height: a.cadre.height), pente: a.pente, lignes: [])
         }
     }
