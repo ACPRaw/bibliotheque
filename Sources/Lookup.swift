@@ -49,7 +49,8 @@ struct Trouvaille: Identifiable {
 enum Catalogue {
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 9
+        c.timeoutIntervalForRequest = 7
+        c.timeoutIntervalForResource = 10
         c.httpAdditionalHeaders = ["User-Agent": "Bibliotheque/1.0 (iOS)", "Accept-Language": "fr"]
         return URLSession(configuration: c)
     }()
@@ -73,8 +74,9 @@ enum Catalogue {
             f.images += g.images
         }
         f.images.append(URL(string: "https://covers.openlibrary.org/b/isbn/\(isbn)-L.jpg?default=false")!)
-        for u in f.images {
-            if let (d, rep) = try? await session.data(from: u), (rep as? HTTPURLResponse)?.statusCode == 200,
+        let limite = Date().addingTimeInterval(9)
+        for u in f.images where Date() < limite {
+            if let (d, rep) = try? await session.data(for: URLRequest(url: u, timeoutInterval: 5)), (rep as? HTTPURLResponse)?.statusCode == 200,
                let i = UIImage(data: d), i.size.width > 60, i.size.height > 60 { f.image = i; break }
         }
         return .trouve(f)
@@ -150,6 +152,7 @@ enum Catalogue {
     static func titreBnF(_ s: String) -> String {
         let t = s.replacingOccurrences(of: #"\s*\[[^\]]*\]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s*\(\s*\)"#, with: " / ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*\((Nouv|Éd|Ed|Rééd|\d+e éd)[^)]*\)"#, with: " / ", options: .regularExpression)
         return (t.components(separatedBy: " / ").first ?? t).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

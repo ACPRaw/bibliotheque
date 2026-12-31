@@ -68,7 +68,8 @@ final class UITests: XCTestCase {
             app.buttons["Taper l'ISBN"].tap()
             let c = app.alerts.textFields.firstMatch; XCTAssert(c.waitForExistence(timeout: 5)); c.typeText(isbn)
             app.alerts.buttons["Chercher"].tap()
-            XCTAssert(id("trouve").waitForExistence(timeout: 40)); sleep(1); shot("11-trouve-\(isbn)")
+            let vu = id("trouve").waitForExistence(timeout: 40); if !vu { shot("echec-\(isbn)") }
+            XCTAssert(vu); sleep(1); shot("11-trouve-\(isbn)")
             app.buttons["En cours"].tap(); app.buttons["Ajouter"].tap()
             XCTAssert(app.buttons["Taper l'ISBN"].waitForExistence(timeout: 5))
         }
