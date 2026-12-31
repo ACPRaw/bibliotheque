@@ -32,7 +32,10 @@ enum Teintes {
     static func de(_ l: Livre) -> Color { let v = valeurs(l); return Color(red: v[0], green: v[1], blue: v[2]) }
     /// Fond clair au sens du contraste WCAG : le texte y sera foncé.
     static func claire(_ l: Livre) -> Bool {
-        let c = valeurs(l).map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        claire(valeurs(l))
+    }
+    static func claire(_ v: [Double]) -> Bool {
+        let c = v.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.2
     }
     static func texte(_ l: Livre) -> Color { claire(l) ? .encre : .white }
@@ -118,6 +121,25 @@ struct Dos: View {
     private var filet: some View { VStack(spacing: 2) { dorure.frame(height: 1.4); dorure.frame(height: 0.6) }.opacity(0.85) }
     private var nerf: some View {
         VStack(spacing: 0) { dorure.opacity(0.85).frame(height: 0.8); Color.white.opacity(0.25).frame(height: 1.5); Color.black.opacity(0.25).frame(height: 1.7); dorure.opacity(0.85).frame(height: 0.8) }
+    }
+}
+
+/// Évaluation de 1 (rouge) à 10 (vert).
+enum Evaluation {
+    static func rvb(_ n: Int) -> [Double] {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(hue: CGFloat(n - 1) / 9 * 0.37, saturation: 0.78, brightness: 0.86 - CGFloat(n - 1) / 9 * 0.26, alpha: 1).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [Double(r), Double(g), Double(b)]
+    }
+    static func fond(_ n: Int) -> Color { let c = rvb(n); return Color(red: c[0], green: c[1], blue: c[2]) }
+    static func texte(_ n: Int) -> Color { Teintes.claire(rvb(n)) ? .encre : .white }
+}
+
+struct Pastille: View {
+    let note: Int
+    var body: some View {
+        Text("\(note)/10").font(.dm(.caption, .bold)).foregroundStyle(Evaluation.texte(note)).padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Evaluation.fond(note), in: Capsule()).accessibilityLabel("Évaluation \(note) sur 10")
     }
 }
 

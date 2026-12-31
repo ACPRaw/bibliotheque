@@ -245,10 +245,10 @@ extension Catalogue {
         }
     }
 
-    static func explorerBnF(_ texte: String) async -> [Trouvaille]? {
+    static func explorerBnF(_ texte: String, champ: String = "bib.anywhere") async -> [Trouvaille]? {
         let mots = texte.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "'" || $0 == "-" }
         let u = url("https://catalogue.bnf.fr/api/SRU", ["version": "1.2", "operation": "searchRetrieve", "recordSchema": "dublincore", "maximumRecords": "30",
-                                                       "query": "bib.anywhere all \"\(mots)\" and bib.doctype any \"a\""])
+                                                       "query": "\(champ) all \"\(mots)\" and bib.doctype any \"a\""])
         guard let (d, r) = try? await session.data(from: URL(string: u)!), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let t = DublinCore(d).notices.map { n in
             Trouvaille(isbn: (n["identifier"] ?? []).filter { $0.hasPrefix("ISBN") }.compactMap { ISBN.normaliser(String($0.dropFirst(4))) }.first ?? "", fiche: ficheBnF(n))

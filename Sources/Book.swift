@@ -33,6 +33,12 @@ struct FicheLivre: View {
                             ChoixCategorie(choix: .init(get: { l.categorie }, set: { c in store.changer(id) { $0.categorie = c } }))
                         }
                         .bloc()
+                        Avis(livre: l)
+                        if let ou = store.emplacement(id) {
+                            Button { fermer(); store.localiser = id; store.onglet = 1 } label: {
+                                HStack { Label(ou, systemImage: "location.fill"); Spacer(); Text("Voir").font(.dm(.body, .semibold)).foregroundStyle(Color.sapin) }.contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("localiser").bloc()
+                        }
                         apparence(l)
                         if !l.resume.isEmpty {
                             VStack(alignment: .leading, spacing: 8) { Text("Résumé").font(.dm(.headline, .semibold)); Text(l.resume).font(.dm(.callout)).opacity(0.85) }.bloc()
@@ -88,6 +94,47 @@ struct FicheLivre: View {
             .frame(width: 32, height: 32).frame(width: 36, height: 40)
         }
         .buttonStyle(.plain).accessibilityLabel("Couleur \(nom)")
+    }
+}
+
+/// Évaluation colorée et notes personnelles.
+struct Avis: View {
+    @EnvironmentObject var store: Store
+    let livre: Livre
+    @State private var notes = ""
+    @FocusState private var saisie: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Mon avis").font(.dm(.headline, .semibold)); Spacer()
+                if let e = livre.evaluation { Pastille(note: e) }
+            }
+            HStack(spacing: 3) {
+                ForEach(1...10, id: \.self) { n in
+                    let plein = n <= (livre.evaluation ?? 0)
+                    Button { withAnimation(.snappy) { store.changer(livre.id) { $0.evaluation = $0.evaluation == n ? nil : n } } } label: {
+                        Text("\(n)").font(.dmFixe(13, .bold)).foregroundStyle(plein ? Evaluation.texte(n) : Color.encre)
+                            .frame(maxWidth: .infinity).frame(height: 34)
+                            .background(Evaluation.fond(n).opacity(plein ? 1 : 0.22), in: RoundedRectangle(cornerRadius: 9)).frame(height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("\(n) sur 10").accessibilityIdentifier("eval-\(n)")
+                    .accessibilityAddTraits(livre.evaluation == n ? .isSelected : [])
+                }
+            }
+            .sensoryFeedback(.selection, trigger: livre.evaluation)
+            TextField("Mes notes sur ce livre…", text: $notes, axis: .vertical).lineLimit(3...12).focused($saisie).accessibilityIdentifier("notes")
+                .padding(12).background(Color.brume, in: RoundedRectangle(cornerRadius: 14))
+            if saisie { Button("Enregistrer les notes") { saisie = false }.font(.dm(.subheadline, .semibold)).foregroundStyle(Color.sapin).frame(maxWidth: .infinity, minHeight: 40) }
+        }
+        .bloc()
+        .onAppear { notes = livre.notes ?? "" }
+        .onChange(of: saisie) { _, s in if !s { garder() } }
+        .onDisappear(perform: garder)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in garder() }
+    }
+    private func garder() {
+        let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n != (livre.notes ?? "") { store.changer(livre.id) { $0.notes = n.isEmpty ? nil : n } }
     }
 }
 

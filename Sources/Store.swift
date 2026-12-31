@@ -40,10 +40,32 @@ struct Livre: Identifiable, Codable, Hashable {
     var teinteAuto: [Double]?
     /// Largeur / hauteur de la photo de la vraie tranche, si elle existe.
     var tranche: Double?
+    var notes: String?
+    /// De 1 à 10.
+    var evaluation: Int?
+}
+
+/// Un livre à sa place sur une planche photographiée.
+struct Place: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var livre: UUID?
+    var texte = ""
+    /// x, y, largeur, hauteur, en proportion de la photo.
+    var cadre: [Double]
+    var rect: CGRect { cadre.count == 4 ? CGRect(x: cadre[0], y: cadre[1], width: cadre[2], height: cadre[3]) : .zero }
+}
+
+struct Planche: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var nom: String
+    var photo: UUID
+    var zone: [Double]
+    var places: [Place]
 }
 
 struct Donnees: Codable {
     var livres: [Livre] = []
+    var planches: [Planche]?
     var categories: [Categorie] = ["Romans", "Policier", "SF et fantasy", "BD et mangas", "Jeunesse", "Histoire", "Cuisine", "Pratique"].map { Categorie(nom: $0) }
 }
 
@@ -56,6 +78,9 @@ struct Sauvegarde: Codable {
 final class Store: ObservableObject {
     @Published private(set) var d = Donnees()
     @Published var erreur: String?
+    @Published var onglet = 0
+    /// Livre à faire clignoter sur la vraie étagère.
+    @Published var localiser: UUID?
     private let cache = NSCache<NSString, UIImage>()
     private let dossier = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var fichier: URL { dossier.appendingPathComponent("bibliotheque.json") }
@@ -120,8 +145,66 @@ final class Store: ObservableObject {
 
     func supprimer(_ id: UUID) {
         d.livres.removeAll { $0.id == id }
+        for i in planches.indices { d.planches![i].places.removeAll { $0.livre == id } }
         effacer(id); effacer(id, "-tranche")
         enregistrer()
+    }
+
+    // MARK: Vraie étagère
+
+    var planches: [Planche] { d.planches ?? [] }
+
+    /// « Planche 2, 5e livre »
+    func emplacement(_ id: UUID) -> String? {
+        for p in planches { if let i = p.places.firstIndex(where: { $0.livre == id }) { return "\(p.nom), \(i == 0 ? "1er" : "\(i + 1)e") livre" } }
+        return nil
+    }
+
+    func ajouterPlanches(_ p: [Planche], photo: UIImage) {
+        guard let f = p.first?.photo else { return }
+        try? photo.reduite(3000).jpegData(compressionQuality: 0.75)?.write(to: chemin(f, "-planche"), options: .atomic)
+        // Un livre n'est qu'à un seul endroit : le dernier rangement l'emporte.
+        let ids = Set(p.flatMap { $0.places.compactMap(\.livre) })
+        for i in planches.indices { d.planches![i].places.removeAll { $0.livre.map(ids.contains) ?? false } }
+        d.planches = planches + p
+        enregistrer()
+    }
+
+    func changerPlanche(_ id: UUID, _ f: (inout Planche) -> Void) {
+        guard let i = planches.firstIndex(where: { $0.id == id }) else { return }
+        f(&d.planches![i]); enregistrer()
+    }
+
+    func deplacerPlanche(_ id: UUID, _ pas: Int) {
+        guard let i = planches.firstIndex(where: { $0.id == id }), planches.indices.contains(i + pas) else { return }
+        d.planches!.swapAt(i, i + pas); enregistrer()
+    }
+
+    func supprimerPlanche(_ id: UUID) {
+        guard let p = planches.first(where: { $0.id == id }) else { return }
+        d.planches!.removeAll { $0.id == id }
+        if !planches.contains(where: { $0.photo == p.photo }) { effacer(p.photo, "-planche") }
+        enregistrer()
+    }
+
+    /// Un morceau de la photo d'une planche.
+    func morceau(_ photo: UUID, _ r: CGRect) -> UIImage? {
+        let cle = "\(photo)\(r)" as NSString
+        if let i = cache.object(forKey: cle) { return i }
+        guard let cg = image(photo, "-planche")?.cgImage else { return nil }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        guard let c = cg.cropping(to: CGRect(x: r.minX * w, y: r.minY * h, width: r.width * w, height: r.height * h).integral) else { return nil }
+        let i = UIImage(cgImage: c); cache.setObject(i, forKey: cle)
+        return i
+    }
+
+    /// Va chercher couverture, pages et résumé d'un livre ajouté depuis une photo.
+    func completer(_ id: UUID) async {
+        guard let l = livre(id), !l.isbn.isEmpty, case .trouve(let f) = await Catalogue.chercher(l.isbn), var n = livre(id) else { return }
+        if n.pages == 0 { n.pages = f.pages }
+        if n.resume.isEmpty { n.resume = f.resume }
+        if n.editeur.isEmpty { n.editeur = f.editeur }
+        garder(n, image: image(id) == nil ? f.image : nil)
     }
 
     // MARK: Catégories
@@ -195,6 +278,7 @@ final class Store: ObservableObject {
     func exporter() throws -> URL {
         var images: [String: Data] = [:]
         for l in d.livres { for s in ["", "-tranche"] { if let data = try? Data(contentsOf: chemin(l.id, s)) { images[l.id.uuidString + s] = data } } }
+        for p in planches { if let data = try? Data(contentsOf: chemin(p.photo, "-planche")) { images[p.photo.uuidString + "-planche"] = data } }
         let jour = Date().formatted(.iso8601.year().month().day())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Bibliotheque-\(jour).json")
         try JSONEncoder().encode(Sauvegarde(donnees: d, couvertures: images)).write(to: url, options: .atomic)
@@ -211,11 +295,19 @@ final class Store: ObservableObject {
             if let deja = d.categories.first(where: { $0.id == c.id || $0.nom.simple == c.nom.simple }) { ids[c.id] = deja.id }
             else { d.categories.append(c); ids[c.id] = c.id }
         }
+        var livres: [UUID: UUID] = [:]
+        for l in s.donnees.livres { livres[l.id] = livre(l.id)?.id ?? parISBN(l.isbn)?.id ?? l.id }
         var n = 0
         for var l in s.donnees.livres where livre(l.id) == nil && parISBN(l.isbn) == nil {
             l.categorie = l.categorie.flatMap { ids[$0] }
             for x in ["", "-tranche"] { if let data = s.couvertures[l.id.uuidString + x] { try? data.write(to: chemin(l.id, x), options: .atomic) } }
             d.livres.append(l); n += 1
+        }
+        for var p in s.donnees.planches ?? [] where !planches.contains(where: { $0.id == p.id }) {
+            guard let data = s.couvertures[p.photo.uuidString + "-planche"] else { continue }
+            try? data.write(to: chemin(p.photo, "-planche"), options: .atomic)
+            for i in p.places.indices { p.places[i].livre = p.places[i].livre.flatMap { livres[$0] } }
+            d.planches = planches + [p]
         }
         enregistrer()
         return n
@@ -252,6 +344,33 @@ extension UIImage {
 }
 
 enum Demo {
+    /// Une bibliothèque de deux planches, titres dans les deux sens de lecture.
+    static let etagere: [[(String, String)]] = [
+        [("Germinal", "Émile Zola"), ("Madame Bovary", "Gustave Flaubert"), ("La Peste", "Albert Camus"), ("Le Rouge et le Noir", "Stendhal"), ("Notre-Dame de Paris", "Victor Hugo"),
+         ("L'Étranger", "Albert Camus"), ("Bel-Ami", "Guy de Maupassant"), ("Le Père Goriot", "Honoré de Balzac")],
+        [("Dracula", "Bram Stoker"), ("Frankenstein", "Mary Shelley"), ("Le Grand Meaulnes", "Alain-Fournier"), ("Candide", "Voltaire"), ("Les Misérables", "Victor Hugo"),
+         ("Une étude en rouge", "Arthur Conan Doyle"), ("Le Tour du monde en 80 jours", "Jules Verne")]]
+    static var photoEtagere: UIImage {
+        let t = CGSize(width: 2400, height: 2600), f = UIGraphicsImageRendererFormat(); f.scale = 1
+        return UIGraphicsImageRenderer(size: t, format: f).image { c in
+            UIColor(white: 0.25, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: t))
+            for (k, rang) in etagere.enumerated() {
+                let bas = CGFloat(1220 + k * 1250); var x: CGFloat = 120
+                UIColor(red: 0.8, green: 0.65, blue: 0.45, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: bas, width: t.width, height: 60))
+                for (i, l) in rang.enumerated() {
+                    let w = CGFloat(170 + (i * 37) % 90), h = CGFloat(960 + (i * 53) % 130)
+                    let clair = i % 3 == 0
+                    UIColor(hue: CGFloat((i * 3 + k) % 10) / 10, saturation: clair ? 0.15 : 0.7, brightness: clair ? 0.95 : 0.4, alpha: 1).setFill()
+                    c.fill(CGRect(x: x, y: bas - h, width: w, height: h))
+                    c.cgContext.saveGState(); c.cgContext.translateBy(x: x + w / 2, y: bas - h / 2); c.cgContext.rotate(by: i % 4 == 2 ? .pi / 2 : -.pi / 2)
+                    let encre = clair ? UIColor.black : .white
+                    (l.0 as NSString).draw(at: CGPoint(x: -h / 2 + 60, y: -60), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 58), .foregroundColor: encre])
+                    (l.1 as NSString).draw(at: CGPoint(x: -h / 2 + 60, y: 14), withAttributes: [.font: UIFont.systemFont(ofSize: 36), .foregroundColor: encre])
+                    c.cgContext.restoreGState(); x += w + 5
+                }
+            }
+        }
+    }
     /// Une fausse tranche, pour vérifier l'affichage des photos.
     static func tranche(_ l: Livre) -> UIImage {
         let t = CGSize(width: 60 + l.hasard % 50, height: 420)

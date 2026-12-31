@@ -25,11 +25,11 @@ struct Racine: View {
     @EnvironmentObject var store: Store
     @State private var scan = false
     var body: some View {
-        TabView {
-            Accueil(scan: $scan).tabItem { Label("Accueil", systemImage: "books.vertical.fill") }
-            EcranEtageres(scan: $scan).tabItem { Label("Étagères", systemImage: "square.stack.3d.up.fill") }
-            Lus().tabItem { Label("Lus", systemImage: "checkmark.circle.fill") }
-            Chercher().tabItem { Label("Rechercher", systemImage: "magnifyingglass") }
+        TabView(selection: $store.onglet) {
+            Accueil(scan: $scan).tabItem { Label("Accueil", systemImage: "books.vertical.fill") }.tag(0)
+            EcranEtageres(scan: $scan).tabItem { Label("Étagères", systemImage: "square.stack.3d.up.fill") }.tag(1)
+            Lus().tabItem { Label("Lus", systemImage: "checkmark.circle.fill") }.tag(2)
+            Chercher().tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(3)
         }
         .fullScreenCover(isPresented: $scan) { EcranScan() }
         .alert("Bibliothèque", isPresented: .init(get: { store.erreur != nil }, set: { if !$0 { store.erreur = nil } })) { Button("OK") {} } message: { Text(store.erreur ?? "") }
@@ -168,6 +168,7 @@ struct EcranEtageres: View {
     @State private var filtre: UUID?
     @State private var ouvert: Livre?
     @State private var categories = false
+    @State private var vraie = false
 
     private var rayons: [Rayon] {
         let tri = store.d.livres.sorted { ($0.auteur.nomDeFamille, $0.titre.simple) < ($1.auteur.nomDeFamille, $1.titre.simple) }
@@ -178,6 +179,10 @@ struct EcranEtageres: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+            Picker("Rangement", selection: $vraie) { Text("Par catégorie").tag(false); Text("Ma vraie étagère").tag(true) }
+                .pickerStyle(.segmented).padding(.horizontal, 14).padding(.vertical, 8)
+            if vraie { VraieEtagere { ouvert = $0 } } else {
             GeometryReader { g in
                 ScrollView {
                     if store.d.livres.isEmpty {
@@ -196,7 +201,10 @@ struct EcranEtageres: View {
                     }
                 }
             }
-            .background(Fond()).navigationTitle("Étagères")
+            }
+            }
+            .onChange(of: store.localiser, initial: true) { _, l in if l != nil { vraie = true } }
+            .background(Fond()).navigationTitle("Étagères").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { categories = true } label: { Image(systemName: "folder.badge.plus") }.accessibilityLabel("Catégories").accessibilityIdentifier("categories") }
                 ToolbarItem(placement: .topBarTrailing) { Button { scan = true } label: { Image(systemName: "barcode.viewfinder") }.accessibilityLabel("Scanner un livre") }
@@ -263,12 +271,14 @@ struct LigneLivre: View {
                         Text(livre.auteur).font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.75)).lineLimit(1)
                         Text(livre.statut == .enCours ? "\(store.nomCategorie(livre.categorie)) · En cours" : store.nomCategorie(livre.categorie))
                             .font(.dm(.caption)).foregroundStyle(Color.sapin).lineLimit(1)
+                        if let ou = store.emplacement(livre.id) { Label(ou, systemImage: "location.fill").font(.dm(.caption)).foregroundStyle(Color.gris).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityIdentifier("ligne")
+            if let e = livre.evaluation { Pastille(note: e) }
             Coche(livre: livre)
         }
         .listRowBackground(Color.carte)

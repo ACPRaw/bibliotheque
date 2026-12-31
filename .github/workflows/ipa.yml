@@ -4,7 +4,7 @@ permissions: { contents: write }
 jobs:
   ipa:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen generate

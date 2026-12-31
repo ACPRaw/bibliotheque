@@ -46,6 +46,25 @@ final class UITests: XCTestCase {
         app.buttons["Fermer"].tap(); sleep(1); shot("19-etagere-tranche")
     }
 
+    func testVraieEtagere() {
+        lancer("-demo", "-photoTest", "-vueEnPhoto", "NO")
+        app.tabBars.buttons["Étagères"].tap(); app.buttons["Ma vraie étagère"].tap(); sleep(1); shot("30-vraie-vide")
+        id("photographier").tap(); XCTAssert(app.buttons["Prendre la photo"].waitForExistence(timeout: 5)); shot("31-conseils"); app.buttons["Prendre la photo"].tap()
+        XCTAssert(id("repere").waitForExistence(timeout: 240)); sleep(1); shot("32-resultat"); app.swipeUp(); sleep(1); shot("33-resultat-bas")
+        app.buttons["Ranger ces livres"].firstMatch.tap(); XCTAssert(id("place").waitForExistence(timeout: 10)); sleep(3); shot("34-rangee")
+        let c = id("ou"); c.tap(); c.typeText("dracula\n"); sleep(1); shot("35-clignote")
+        XCTAssert(id("resultat").label.contains("Planche 2, 1er"), id("resultat").label)
+        id("vue-photo").tap(); sleep(1); shot("36-clignote-photo")
+        app.tabBars.buttons["Rechercher"].tap(); let r = app.searchFields.firstMatch; r.tap(); r.typeText("goriot\n"); sleep(1); shot("37-recherche-lieu")
+        id("ligne").tap(); sleep(1)
+        for n in [2, 9] { id("eval-\(n)").tap(); sleep(1); shot("38-note-\(n)") }
+        let t = id("notes"); t.tap(); t.typeText("Lu en vacances, la fin est superbe."); app.buttons["Enregistrer les notes"].tap(); sleep(1); shot("39-notes")
+        id("localiser").tap(); sleep(2); shot("40-localise")
+        XCTAssert(id("resultat").label.contains("Planche 1, 8e"), id("resultat").label)
+        app.terminate(); app.launchArguments = ["-vueEnPhoto", "NO"]; app.launch(); app.tabBars.buttons["Rechercher"].tap(); let s = app.searchFields.firstMatch; s.tap(); s.typeText("goriot\n"); sleep(1)
+        id("ligne").tap(); XCTAssert(id("notes").waitForExistence(timeout: 5)); XCTAssertEqual(id("notes").value as? String, "Lu en vacances, la fin est superbe.")
+    }
+
     func testTousLesLivres() {
         lancer("-demo")
         app.tabBars.buttons["Rechercher"].tap(); app.buttons["Tous les livres"].tap(); sleep(1); shot("20-tous-vide")
