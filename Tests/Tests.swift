@@ -76,7 +76,7 @@ final class Tests: XCTestCase {
                 for v in p.values { if let i = (v["imageinfo"] as? [[String: Any]])?.first, let w = i["width"] as? Int, (2000...7000).contains(w), let u = i["url"] as? String { urls.append(u) } }; if urls.count > 40 { break }
             } catch { print("FICHE commons \(q) : \(error)") }
         }
-        for (k, a) in urls.prefix(14).enumerated() {
+        for (k, a) in urls.filter { x in ["IKEA", "Books_on", "A_small", "LibraryB", "Kawiarnia", "Bookshelf_of"].contains { x.contains($0) } }.enumerated() {
             guard let u = URL(string: a), let (d, _) = try? await ses.data(from: u), let img = UIImage(data: d)?.reduite(5000) else { print("FICHE photo \(k) refusée \(a)"); continue }
             let v = ["title": a]
             let t0 = Date(), r = LecteurEtagere.analyser(img)
@@ -86,7 +86,7 @@ final class Tests: XCTestCase {
                 img.draw(at: .zero)
                 for (n, g) in r.enumerated() { for t in g.tranches {
                     UIColor(hue: CGFloat(n) * 0.37.truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1, alpha: 1).setStroke()
-                    let b = UIBezierPath(rect: CGRect(x: t.cadre.minX * img.size.width, y: t.cadre.minY * img.size.height, width: t.cadre.width * img.size.width, height: t.cadre.height * img.size.height)); b.lineWidth = 7; b.stroke()
+                    let f = Penche(place: Place(cadre: [t.cadre.minX, t.cadre.minY, t.cadre.width, t.cadre.height], pente: t.pente), zone: CGRect(x: 0, y: 0, width: 1, height: 1)).path(in: CGRect(origin: .zero, size: img.size)); let b = UIBezierPath(cgPath: f.cgPath); b.lineWidth = 7; b.stroke()
                 } }
             }
             try? s.reduite(1800).pngData()?.write(to: URL(fileURLWithPath: "/tmp/shots/vraie-\(k).png"))

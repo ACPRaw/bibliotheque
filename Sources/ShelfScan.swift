@@ -2,82 +2,103 @@ import UIKit
 import Vision
 
 /// Lit les tranches d'une photo de bibliothèque : texte, limites des livres, planches. Tout se passe sur l'appareil.
+/// Les mesures sont en largeurs d'image dans les deux sens, pour que les pentes soient justes.
 enum LecteurEtagere {
-    struct Ligne { var texte: String; var confiance: Float; var cadre: CGRect }
-    struct Tranche { var cadre: CGRect; var lignes: [String] }
+    struct Ligne {
+        var texte: String, confiance: Float
+        /// Texte couché le long de la tranche (sinon il est écrit à l'horizontale).
+        var debout: Bool
+        var cx: Double, cy: Double, x0: Double, x1: Double, y0: Double, y1: Double
+        /// Déplacement vers la droite quand on descend : l'inclinaison du livre.
+        var pente: Double
+        var epaisseur: Double
+        var longueur: Double { debout ? y1 - y0 : x1 - x0 }
+        func axe(_ y: Double) -> Double { cx + pente * (y - cy) }
+    }
+    /// cadre : en proportion de la photo, x au milieu de la hauteur ; pente : voir Place.
+    struct Tranche { var cadre: CGRect; var pente: Double; var lignes: [String] }
     struct Rang { var zone: CGRect; var tranches: [Tranche] }
+    struct Etage { var devers: Double, haut: Double, bas: Double, t0: Double, t1: Double, lignes: [Ligne] }
 
     static func analyser(_ image: UIImage, avance: @escaping (Double) -> Void = { _ in }) -> [Rang] {
         guard let cg = image.cgImage else { return [] }
-        let lignes = lire(cg, avance)
+        let tout = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let lignes = meilleures(lire(cg, tout) { avance($0 * 0.75) })
         guard !lignes.isEmpty, let c = Contours(cg) else { return [] }
-        return rangs(lignes, c).map { zone, dedans in
-            let premier = decouper(zone, dedans, c)
-            // Un livre sans texte entre deux autres : on le relit de près.
-            let trous = trous(premier)
+        let etages = etages(lignes, c)
+        var out: [Rang] = []
+        for (i, e) in etages.enumerated() {
+            var livres = decouper(e, c)
+            // Un vide de la taille d'un livre : on relit ce morceau de près.
             var plus: [Ligne] = []
-            for t in trous {
-                let m = t.insetBy(dx: -0.08 * t.width, dy: 0).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-                guard let b = cg.cropping(to: CGRect(x: m.minX * Double(cg.width), y: m.minY * Double(cg.height), width: m.width * Double(cg.width), height: m.height * Double(cg.height)).integral) else { continue }
-                plus += lire(b) { _ in }.map { l in
-                    var l = l
-                    l.cadre = CGRect(x: m.minX + l.cadre.minX * m.width, y: m.minY + l.cadre.minY * m.height, width: l.cadre.width * m.width, height: l.cadre.height * m.height)
-                    return l
-                }.filter { t.contains(CGPoint(x: $0.cadre.midX, y: $0.cadre.midY)) }
+            for t in trous(livres, e, c) {
+                let q = t.cadre.insetBy(dx: -0.1 * t.cadre.width, dy: 0).intersection(tout)
+                plus += lire(cg, q) { _ in }.filter { $0.cx > t.cadre.minX && $0.cx < t.cadre.maxX }
             }
-            var rang = plus.isEmpty ? premier : decouper(zone, dedans + plus, c)
+            if !plus.isEmpty { var f = e; f.lignes = meilleures(e.lignes + plus); livres = decouper(f, c) }
             // Toujours illisible : on garde sa place, à compléter à la main.
-            rang.tranches += self.trous(rang).map { Tranche(cadre: $0, lignes: []) }
-            rang.tranches.sort { $0.cadre.minX < $1.cadre.minX }
-            return rang
-        }.filter { !$0.tranches.isEmpty }
-    }
-
-    /// Espaces vides entre deux livres, de la taille d'un livre.
-    static func trous(_ r: Rang) -> [CGRect] {
-        guard r.tranches.count > 1 else { return [] }
-        let l = r.tranches.map(\.cadre.width).sorted(), normal = l[l.count / 2]
-        return zip(r.tranches, r.tranches.dropFirst()).compactMap { a, b in
-            let w = b.cadre.minX - a.cadre.maxX
-            return w > 0.5 * normal ? CGRect(x: a.cadre.maxX, y: r.zone.minY, width: w, height: r.zone.height) : nil
+            livres += trous(livres, e, c)
+            livres.sort { $0.cadre.minX < $1.cadre.minX }
+            if !livres.isEmpty { out.append(Rang(zone: livres.reduce(livres[0].cadre) { $0.union($1.cadre) }, tranches: livres)) }
+            avance(0.75 + 0.25 * Double(i + 1) / Double(etages.count))
         }
+        return out
     }
 
     // MARK: Texte, lu dans les trois sens
 
-    static func lire(_ cg: CGImage, _ avance: (Double) -> Void) -> [Ligne] {
+    static func lire(_ cg: CGImage, _ zone: CGRect, _ avance: (Double) -> Void) -> [Ligne] {
+        let lw = Double(cg.width), lh = Double(cg.height), ratio = lh / lw
         // Des bandes verticales qui se recouvrent : les petits titres restent assez grands pour être lus.
-        let n = max(1, Int((Double(cg.width) / 1300).rounded(.up))), pas = 1 / Double(n), marge = n == 1 ? 0 : 0.12 * pas
+        let n = max(1, Int((zone.width * lw / 1300).rounded(.up))), pas = zone.width / Double(n), marge = n == 1 ? 0 : 0.12 * pas
         var tout: [Ligne] = [], fait = 0.0
         for k in 0..<n {
-            let x0 = max(0, Double(k) * pas - marge), x1 = min(1, Double(k + 1) * pas + marge)
-            guard let b = cg.cropping(to: CGRect(x: x0 * Double(cg.width), y: 0, width: (x1 - x0) * Double(cg.width), height: Double(cg.height)).integral) else { continue }
+            let a = max(zone.minX, zone.minX + Double(k) * pas - marge), b = min(zone.maxX, zone.minX + Double(k + 1) * pas + marge)
+            let r = CGRect(x: a, y: zone.minY, width: b - a, height: zone.height)
+            guard let bande = cg.cropping(to: CGRect(x: r.minX * lw, y: r.minY * lh, width: r.width * lw, height: r.height * lh).integral) else { continue }
             for sens in [CGImagePropertyOrientation.right, .left, .up] {
-                let r = VNRecognizeTextRequest()
-                r.recognitionLevel = .accurate; r.recognitionLanguages = ["fr-FR", "en-US"]; r.usesLanguageCorrection = true; r.minimumTextHeight = 0.008
-                try? VNImageRequestHandler(cgImage: b, orientation: sens).perform([r])
-                for o in r.results ?? [] {
-                    guard let t = o.topCandidates(1).first, t.string.filter(\.isLetter).count >= 2 || t.string.count >= 3, t.confidence >= 0.3 else { continue }
-                    let q = o.boundingBox, y = 1 - q.maxY
-                    let lt = sens == .up ? CGFloat(b.width) : CGFloat(b.height), ht = sens == .up ? CGFloat(b.height) : CGFloat(b.width)
-                    guard q.width * lt > q.height * ht else { continue }
-                    var c: CGRect = switch sens {
-                    case .right: CGRect(x: y, y: 1 - q.maxX, width: q.height, height: q.width)
-                    case .left: CGRect(x: 1 - y - q.height, y: q.minX, width: q.height, height: q.width)
-                    default: CGRect(x: q.minX, y: y, width: q.width, height: q.height)
-                    }
-                    c.origin.x = x0 + c.minX * (x1 - x0); c.size.width *= x1 - x0
-                    tout.append(Ligne(texte: t.string, confiance: t.confidence, cadre: c))
+                let q = VNRecognizeTextRequest()
+                q.recognitionLevel = .accurate; q.recognitionLanguages = ["fr-FR", "en-US"]; q.usesLanguageCorrection = true; q.minimumTextHeight = 0.008
+                try? VNImageRequestHandler(cgImage: bande, orientation: sens).perform([q])
+                // Du repère lu (origine en bas à gauche) vers la photo entière.
+                func point(_ p: CGPoint) -> CGPoint {
+                    let X = Double(p.x), Y = 1 - Double(p.y)
+                    let (x, y): (Double, Double) = sens == .right ? (Y, 1 - X) : sens == .left ? (1 - Y, X) : (X, Y)
+                    return CGPoint(x: r.minX + x * r.width, y: (r.minY + y * r.height) * ratio)
+                }
+                for o in q.results ?? [] {
+                    guard let t = o.topCandidates(1).first, t.confidence >= 0.3, t.string.filter(\.isLetter).count >= 2 else { continue }
+                    let c = [o.topLeft, o.topRight, o.bottomRight, o.bottomLeft].map(point)
+                    let d = CGPoint(x: (c[0].x + c[3].x) / 2, y: (c[0].y + c[3].y) / 2), f = CGPoint(x: (c[1].x + c[2].x) / 2, y: (c[1].y + c[2].y) / 2)
+                    let long = hypot(f.x - d.x, f.y - d.y), ep = hypot(c[0].x - c[3].x, c[0].y - c[3].y)
+                    guard long > ep * 0.9, long > 0 else { continue }
+                    let xs = c.map(\.x), ys = c.map(\.y), debout = sens != .up
+                    let pente = debout && abs(f.y - d.y) > 1e-6 ? (f.x - d.x) / (f.y - d.y) : 0
+                    if abs(pente) > 0.5 { continue }
+                    tout.append(Ligne(texte: t.string, confiance: t.confidence, debout: debout, cx: (d.x + f.x) / 2, cy: (d.y + f.y) / 2,
+                                      x0: xs.min()!, x1: xs.max()!, y0: ys.min()!, y1: ys.max()!, pente: long > 3 * ep ? pente : 0, epaisseur: ep))
                 }
                 fait += 1; avance(fait / Double(n * 3))
             }
         }
-        // Même endroit lu plusieurs fois : on garde la meilleure lecture.
+        return tout
+    }
+
+    /// Même endroit lu plusieurs fois : on garde la meilleure lecture.
+    static func meilleures(_ l: [Ligne]) -> [Ligne] {
         func poids(_ l: Ligne) -> Float { l.confiance * l.confiance * Float(min(l.texte.count, 40)) }
         var bons: [Ligne] = []
-        for l in tout.sorted(by: { poids($0) > poids($1) }) {
-            let a = l.cadre.width * l.cadre.height
-            if !bons.contains(where: { let i = $0.cadre.intersection(l.cadre); return !i.isNull && i.width * i.height > 0.35 * min(a, $0.cadre.width * $0.cadre.height) }) { bons.append(l) }
+        for a in l.sorted(by: { poids($0) > poids($1) }) {
+            let doublon = bons.contains { b in
+                // Comparaison le long de l'axe, pour ne pas confondre deux textes penchés voisins.
+                if a.debout, b.debout {
+                    let y = max(min(a.y1, b.y1), min(max(a.y0, b.y0), (a.cy + b.cy) / 2))
+                    return abs(a.axe(y) - b.axe(y)) < 0.5 * max(a.epaisseur, b.epaisseur) && min(a.y1, b.y1) - max(a.y0, b.y0) > 0.3 * min(a.longueur, b.longueur)
+                }
+                let w = min(a.x1, b.x1) - max(a.x0, b.x0), h = min(a.y1, b.y1) - max(a.y0, b.y0)
+                return w > 0 && h > 0 && w * h > 0.35 * min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0))
+            }
+            if !doublon { bons.append(a) }
         }
         return bons
     }
@@ -86,123 +107,197 @@ enum LecteurEtagere {
 
     final class Contours {
         let l: Int, h: Int
-        private var dx: [UInt8], dy: [UInt8]
+        private var rvb: [UInt8], dx: [UInt8], dy: [UInt8]
         init?(_ cg: CGImage) {
-            l = min(1600, cg.width); h = max(2, cg.height * l / cg.width)
-            var g = [UInt8](repeating: 0, count: l * h)
-            guard let c = CGContext(data: &g, width: l, height: h, bitsPerComponent: 8, bytesPerRow: l, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-            c.interpolationQuality = .high; c.draw(cg, in: CGRect(x: 0, y: 0, width: l, height: h))
-            dx = [UInt8](repeating: 0, count: l * h); dy = dx
+            l = min(2000, cg.width); h = max(4, cg.height * l / cg.width)
             let l = l, h = h
-            g.withUnsafeBufferPointer { g in
-                dx.withUnsafeMutableBufferPointer { dx in dy.withUnsafeMutableBufferPointer { dy in
-                    for y in 1..<(h - 1) { for x in 1..<(l - 1) {
-                        let i = y * l + x
-                        dx[i] = abs(Int(g[i + 1]) - Int(g[i - 1])) > 16 ? 1 : 0
-                        dy[i] = abs(Int(g[i + l]) - Int(g[i - l])) > 16 ? 1 : 0
-                    } }
+            var g = [UInt8](repeating: 0, count: l * h * 4)
+            guard let c = CGContext(data: &g, width: l, height: h, bitsPerComponent: 8, bytesPerRow: l * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            c.interpolationQuality = .high; c.draw(cg, in: CGRect(x: 0, y: 0, width: l, height: h))
+            var dx = [UInt8](repeating: 0, count: l * h), dy = dx
+            g.withUnsafeBufferPointer { g in dx.withUnsafeMutableBufferPointer { dx in dy.withUnsafeMutableBufferPointer { dy in
+                func ecart(_ a: Int, _ b: Int) -> Int { max(abs(Int(g[a]) - Int(g[b])), abs(Int(g[a + 1]) - Int(g[b + 1])), abs(Int(g[a + 2]) - Int(g[b + 2]))) }
+                for y in 1..<(h - 1) { for x in 1..<(l - 1) {
+                    let i = y * l + x
+                    dx[i] = ecart((i + 1) * 4, (i - 1) * 4) > 15 ? 1 : 0
+                    dy[i] = ecart((i + l) * 4, (i - l) * 4) > 15 ? 1 : 0
                 } }
-            }
+            } } }
+            rvb = g; self.dx = dx; self.dy = dy
         }
-        /// Pour chaque colonne : part de la hauteur occupée par un bord vertical.
-        func verticaux(_ y0: Double, _ y1: Double) -> [Double] {
-            let a = max(1, Int(y0 * Double(h))), b = min(h - 1, Int(y1 * Double(h))); guard b > a else { return Array(repeating: 0, count: l) }
-            var s = [Double](repeating: 0, count: l)
+        /// Part d'une ligne penchée, passant par x à la hauteur ym, qui suit un bord.
+        func bord(_ x: Double, _ ym: Double, _ pente: Double, _ y0: Double, _ y1: Double) -> Double {
+            let n = Double(l), a = max(1, Int(y0 * n)), b = min(h - 2, Int(y1 * n)); guard b - a > 8 else { return 0 }
+            var s = 0
             dx.withUnsafeBufferPointer { d in
-                for x in 2..<(l - 2) {
-                    var n = 0
-                    for y in a..<b { let i = y * l + x; if d[i] | d[i - 1] | d[i + 1] | d[i - 2] | d[i + 2] == 1 { n += 1 } }
-                    s[x] = Double(n) / Double(b - a)
+                for y in a..<b {
+                    let k = Int((x + pente * (Double(y) / n - ym)) * n)
+                    if k > 1, k < l - 2 { let i = y * l + k; if d[i] | d[i - 1] | d[i + 1] == 1 { s += 1 } }
                 }
             }
-            return s
+            return Double(s) / Double(b - a)
         }
-        /// Plus grand trait horizontal entre deux hauteurs : part de la largeur.
-        func trait(_ y0: Double, _ y1: Double) -> Double {
-            let a = max(3, Int(y0 * Double(h))), b = min(h - 4, Int(y1 * Double(h))); guard b > a else { return 0 }
-            let e = max(2, h / 200)
-            var m = 0
-            for y in stride(from: a, to: b, by: 2) {
-                var n = 0
-                for x in stride(from: 0, to: l, by: 2) {
-                    for k in max(0, y - e)...min(h - 1, y + e) where dy[k * l + x] == 1 { n += 1; break }
-                }
-                m = max(m, n)
+        /// Meilleur bord entre deux abscisses, à peu près selon la pente donnée.
+        func meilleur(_ x0: Double, _ x1: Double, _ ym: Double, _ pente: Double, _ y0: Double, _ y1: Double) -> (x: Double, note: Double) {
+            var m = ((x0 + x1) / 2, 0.0)
+            let pas = 1 / Double(l)
+            for x in stride(from: x0, through: max(x0, x1), by: pas) {
+                for e in [0, -0.02, 0.02, -0.045, 0.045] { let b = bord(x, ym, pente + e, y0, y1); if b > m.1 { m = (x, b) } }
             }
-            return Double(m) / Double(l / 2)
+            return (m.0, m.1)
+        }
+        /// Plus grand trait à peu près horizontal entre deux hauteurs : part de la largeur.
+        func trait(_ w0: Double, _ w1: Double, _ devers: Double, _ x0: Double, _ x1: Double) -> Double {
+            let n = Double(l), e = max(2, h / 250), a = Int(w0 * n), b = Int(w1 * n), i0 = max(0, Int(x0 * n)), i1 = min(l - 1, Int(x1 * n)); guard b > a, i1 > i0 else { return 0 }
+            var m = 0.0
+            for w in stride(from: a, through: b, by: 2) {
+                var s = 0, t = 0
+                for x in stride(from: i0, to: i1, by: 3) {
+                    let y = w + Int(devers * Double(x)); if y - e < 0 || y + e >= h { continue }
+                    t += 1
+                    for k in (y - e)...(y + e) where dy[k * l + x] == 1 { s += 1; break }
+                }
+                if t > 50 { m = max(m, Double(s) / Double(t)) }
+            }
+            return m
+        }
+        /// Couleur du fond autour d'un texte : médiane, le long de ses deux côtés.
+        func fond(_ t: Ligne) -> [Double] {
+            var r: [[UInt8]] = [[], [], []]; let n = Double(l)
+            for k in 0..<40 {
+                let f = (Double(k) + 0.5) / 40
+                for cote in [-0.62, 0.62] {
+                    let x: Double, y: Double
+                    if t.debout { y = t.y0 + f * (t.y1 - t.y0); x = t.axe(y) + cote * t.epaisseur } else { x = t.x0 + f * (t.x1 - t.x0); y = t.cy + cote * t.epaisseur }
+                    let i = Int(x * n), j = Int(y * n); if i < 0 || i >= l || j < 0 || j >= h { continue }
+                    for q in 0..<3 { r[q].append(rvb[(j * l + i) * 4 + q]) }
+                }
+            }
+            return r.map { v in v.isEmpty ? 0 : Double(v.sorted()[v.count / 2]) }
         }
     }
 
     // MARK: Planches
 
-    static func rangs(_ lignes: [Ligne], _ c: Contours) -> [(CGRect, [Ligne])] {
-        let n = 300
-        var couvert = [Double](repeating: 0, count: n)
-        for l in lignes { for i in max(0, Int(l.cadre.minY * Double(n)))...min(n - 1, max(0, Int(l.cadre.maxY * Double(n)))) { couvert[i] += 1 } }
-        let seuil = max(0.5, (couvert.max() ?? 0) * 0.12)
+    static func etages(_ lignes: [Ligne], _ c: Contours) -> [Etage] {
+        let n = 240, ratio = Double(c.h) / Double(c.l)
+        func histo(_ d: Double) -> (base: Double, pas: Double, h: [Double]) {
+            let b = lignes.map { min($0.y0, $0.y1) - d * $0.cx }.min()!, f = lignes.map { $0.y1 - d * $0.cx }.max()!, pas = max((f - b) / Double(n), 1e-6)
+            var h = [Double](repeating: 0, count: n)
+            for l in lignes { let i = max(0, Int((l.y0 - d * l.cx - b) / pas)), j = min(n - 1, Int((l.y1 - d * l.cx - b) / pas)); if j >= i { for k in i...j { h[k] += 1 } } }
+            return (b, pas, h)
+        }
+        func seuil(_ h: [Double]) -> Double { max(0.5, (h.max() ?? 0) * 0.1) }
+        // Le dévers (photo prise de biais) qui sépare le mieux les rangées.
+        var devers = 0.0, mieux = -1.0
+        for d in stride(from: -0.3, through: 0.3, by: 0.02) {
+            let q = histo(d), s = seuil(q.h), v = Double(q.h.filter { $0 <= s }.count) * q.pas - abs(d) * 0.05
+            if v > mieux { mieux = v; devers = d }
+        }
+        let q = histo(devers), s = seuil(q.h)
         var blocs: [(Double, Double)] = [], debut: Int?
         for i in 0...n {
-            if i < n, couvert[i] > seuil { debut = debut ?? i } else if let d = debut { blocs.append((Double(d) / Double(n), Double(i) / Double(n))); debut = nil }
+            if i < n, q.h[i] > s { debut = debut ?? i } else if let d = debut { blocs.append((q.base + Double(d) * q.pas, q.base + Double(i) * q.pas)); debut = nil }
         }
-        // Deux blocs ne sont deux planches que si un trait horizontal (la planche) les sépare.
+        let g = lignes.map(\.x0).min()!, dr = lignes.map(\.x1).max()!
+        // Deux blocs ne sont deux planches que si un long trait (la planche) les sépare.
         var fusion: [(Double, Double)] = []
         for b in blocs {
-            if let p = fusion.last, c.trait(p.1, b.0) < 0.55 || b.1 - b.0 < 0.05 || p.1 - p.0 < 0.05 { fusion[fusion.count - 1] = (p.0, b.1) } else { fusion.append(b) }
+            if let p = fusion.last, b.1 - b.0 < 0.03 || p.1 - p.0 < 0.03 || c.trait(p.1, b.0, devers, g, dr) < 0.5 { fusion[fusion.count - 1] = (p.0, b.1) } else { fusion.append(b) }
         }
         return fusion.enumerated().compactMap { i, b in
-            let marge = (b.1 - b.0) * 0.3
-            let haut = max(i == 0 ? 0 : (fusion[i - 1].1 + b.0) / 2, b.0 - marge), bas = min(i == fusion.count - 1 ? 1 : (b.1 + fusion[i + 1].0) / 2, b.1 + marge)
-            let dedans = lignes.filter { $0.cadre.midY >= haut && $0.cadre.midY < bas }
-            return dedans.isEmpty ? nil : (CGRect(x: 0, y: haut, width: 1, height: bas - haut), dedans)
+            let marge = (b.1 - b.0) * 0.18
+            let haut = i == 0 ? b.0 - marge : max(b.0 - marge, (fusion[i - 1].1 + b.0) / 2), bas = i == fusion.count - 1 ? b.1 + marge : min(b.1 + marge, (b.1 + fusion[i + 1].0) / 2)
+            let dedans = lignes.filter { let w = $0.cy - devers * $0.cx; return w >= haut && w < bas }
+            return dedans.isEmpty ? nil : Etage(devers: devers, haut: max(haut, -0.3), bas: min(bas, ratio + 0.3), t0: b.0, t1: b.1, lignes: dedans)
         }
     }
 
     // MARK: Livres d'une planche
 
-    static func decouper(_ zone: CGRect, _ lignes: [Ligne], _ c: Contours) -> Rang {
-        let y0 = lignes.map(\.cadre.minY).min()!, y1 = lignes.map(\.cadre.maxY).max()!
-        let v = c.verticaux(y0 + (y1 - y0) * 0.08, y1 - (y1 - y0) * 0.08), n = Double(c.l), fort = 0.5
-        func maxi(_ a: Double, _ b: Double) -> (Double, Double) {
-            let i = max(0, Int(a * n)), j = min(c.l - 1, Int(b * n)); guard j > i else { return ((a + b) / 2, v[max(0, min(c.l - 1, i))]) }
-            let k = (i...j).max { v[$0] < v[$1] }!
-            return (Double(k) / n, v[k])
-        }
-        // Les lignes l'une au-dessus de l'autre appartiennent au même livre.
-        var groupes: [(CGRect, [Ligne])] = []
-        for l in lignes.sorted(by: { $0.cadre.minX < $1.cadre.minX }) {
-            if let g = groupes.last, min(g.0.maxX, l.cadre.maxX) - l.cadre.minX > 0.35 * min(g.0.width, l.cadre.width) { groupes[groupes.count - 1] = (g.0.union(l.cadre), g.1 + [l]) }
-            else { groupes.append((l.cadre, [l])) }
-        }
-        // Titre et auteur côte à côte : même livre si aucun bord ne les sépare.
-        var livres: [(CGRect, [Ligne])] = []
-        for g in groupes {
-            if let p = livres.last {
-                let t = 0.12 * min(p.0.width, g.0.width)
-                let bord = maxi(min(p.0.maxX - t, g.0.minX), max(g.0.minX + t, p.0.maxX)).1
-                if bord < fort, g.0.minX - p.0.maxX < 1.2 * max(p.0.width, g.0.width) { livres[livres.count - 1] = (p.0.union(g.0), p.1 + g.1); continue }
+    /// Hauteurs où chercher les bords : le bas des livres, présent quelle que soit leur taille.
+    private static func portee(_ e: Etage, _ x: Double) -> (Double, Double) {
+        let h = e.t1 - e.t0; return (e.t0 + 0.38 * h + e.devers * x, e.t0 + 0.88 * h + e.devers * x)
+    }
+
+    static func decouper(_ e: Etage, _ c: Contours) -> [Tranche] {
+        let l = e.lignes, fonds = l.map(c.fond), ratio = Double(c.h) / Double(c.l)
+        var chef = Array(l.indices)
+        func racine(_ i: Int) -> Int { var i = i; while chef[i] != i { i = chef[i] }; return i }
+
+        func memes(_ i: Int, _ j: Int) -> Bool {
+            let a = l[i], b = l[j]
+            if a.debout && b.debout {
+                let grand = a.longueur > b.longueur ? a : b, petit = a.longueur > b.longueur ? b : a, ep = max(a.epaisseur, b.epaisseur)
+                // À la hauteur du petit, écart entre les deux axes.
+                let xg = grand.axe(petit.cy), ecart = abs(xg - petit.cx)
+                if ecart < 0.45 * ep { return true }
+                if ecart > 0.5 * (a.epaisseur + b.epaisseur) + 0.9 * ep { return false }
+                let diff = zip(fonds[i], fonds[j]).map { abs($0 - $1) }.max()!
+                if diff > 55 { return false }
+                let g = min(xg, petit.cx), d = max(xg, petit.cx), (y0, y1) = portee(e, g)
+                return c.meilleur(g + 0.3 * (d - g), d - 0.3 * (d - g), petit.cy, grand.pente, min(y0, max(a.y0, b.y0)), max(y1, min(a.y1, b.y1))).note < 0.5
             }
-            livres.append(g)
+            if a.debout != b.debout {
+                let v = a.debout ? a : b, u = a.debout ? b : a, x = v.axe(u.cy)
+                return x > u.x0 + 0.15 * (u.x1 - u.x0) && x < u.x1 - 0.15 * (u.x1 - u.x0)
+            }
+            // Mots empilés sur une tranche large.
+            let w = min(a.x1, b.x1) - max(a.x0, b.x0)
+            return w > 0.55 * min(a.x1 - a.x0, b.x1 - b.x0) && abs(a.cy - b.cy) < 0.7 * (e.t1 - e.t0)
         }
-        // Bords : le trait vertical net le plus proche de chaque côté du texte.
-        var tranches: [Tranche] = []
-        for (i, g) in livres.enumerated() {
-            let gauche = i == 0 ? max(0, g.0.minX - 2 * g.0.width) : tranches[i - 1].cadre.maxX
-            let droite = i == livres.count - 1 ? min(1, g.0.maxX + 2 * g.0.width) : maxi(g.0.maxX - 0.1 * g.0.width, livres[i + 1].0.minX + 0.1 * livres[i + 1].0.width).0
+        for i in l.indices { for j in l.indices where j > i && racine(i) != racine(j) && memes(i, j) { chef[racine(j)] = racine(i) } }
+
+        struct Groupe { var lignes: [Ligne]; var x: Double, pente: Double, g: Double, d: Double, ym: Double }
+        var groupes = Dictionary(grouping: l.indices, by: racine).values.map { ids -> Groupe in
+            let t = ids.map { l[$0] }, p = t.filter { $0.debout && $0.pente != 0 }.max { $0.longueur < $1.longueur }?.pente ?? 0
+            let cx = t.map(\.cx).reduce(0, +) / Double(t.count), (y0, y1) = portee(e, cx), ym = (y0 + y1) / 2
+            var g = 9.0, d = -9.0
+            for q in t {
+                if q.debout { let x = q.cx + p * (ym - q.cy); g = min(g, x - q.epaisseur / 2); d = max(d, x + q.epaisseur / 2) }
+                else { let z = p * (ym - q.cy); g = min(g, q.x0 + z); d = max(d, q.x1 + z) }
+            }
+            return Groupe(lignes: t, x: (g + d) / 2, pente: p, g: g, d: d, ym: ym)
+        }.sorted { $0.x < $1.x }
+        // Les miettes (un bout de mot isolé, minuscule) ne font pas un livre.
+        groupes = groupes.filter { g in g.lignes.map(\.texte).joined().filter(\.isLetter).count >= 3 }
+
+        var out: [Tranche] = []
+        for (i, g) in groupes.enumerated() {
+            let w = max(g.d - g.g, 0.004), (y0, y1) = portee(e, g.x)
+            let limG = i == 0 ? g.g - 1.2 * w : max(g.g - 1.2 * w, min(g.g, groupes[i - 1].d)), limD = i == groupes.count - 1 ? g.d + 1.2 * w : min(g.d + 1.2 * w, max(g.d, groupes[i + 1].g))
+            // Le bord net le plus proche du texte, de chaque côté.
             func proche(_ de: Double, _ a: Double) -> Double? {
-                let p = de < a ? 1 : -1; var k = Int(de * n)
-                while k > 1, k < c.l - 2, p > 0 ? k <= Int(a * n) : k >= Int(a * n) {
-                    if v[k] >= fort { var m = k; for q in 0...4 where (0..<c.l).contains(k + q * p) && v[k + q * p] > v[m] { m = k + q * p }; return Double(m) / n }
-                    k += p
+                let pas = 1.5 / Double(c.l), n = Int(abs(a - de) / pas); guard n > 0 else { return nil }
+                for k in 0...n {
+                    let x = de + (a > de ? 1 : -1) * Double(k) * pas
+                    let m = c.meilleur(x, x, g.ym, g.pente, y0, y1); if m.note >= 0.55 { return x }
                 }
                 return nil
             }
-            let x0 = proche(g.0.minX + 0.05 * g.0.width, gauche) ?? max(gauche, g.0.minX - 0.4 * g.0.width)
-            let x1 = max(proche(g.0.maxX - 0.05 * g.0.width, droite) ?? min(droite, g.0.maxX + 0.4 * g.0.width), x0 + 0.004)
+            let a = proche(g.g, limG) ?? max(limG, g.g - 0.25 * w), b = proche(g.d, limD) ?? min(limD, g.d + 0.25 * w)
+            let haut = max(0, (e.haut + e.devers * g.x) / ratio), bas = min(1, (e.bas + e.devers * g.x) / ratio)
+            guard bas > haut, b > a else { continue }
             // Les plus gros caractères d'abord : c'est en général le titre.
-            let textes = g.1.sorted { min($0.cadre.width * n, $0.cadre.height * Double(c.h)) > min($1.cadre.width * n, $1.cadre.height * Double(c.h)) }.map(\.texte)
-            tranches.append(Tranche(cadre: CGRect(x: x0, y: zone.minY, width: x1 - x0, height: zone.height), lignes: textes))
+            let textes = g.lignes.sorted { $0.epaisseur > $1.epaisseur }.map(\.texte)
+            // Le milieu du cadre n'est pas tout à fait la hauteur où les bords ont été mesurés.
+            let z = g.pente * ((haut + bas) / 2 * ratio - g.ym)
+            out.append(Tranche(cadre: CGRect(x: a + z, y: haut, width: b - a, height: bas - haut).intersection(CGRect(x: 0, y: 0, width: 1, height: 1)), pente: g.pente * ratio, lignes: textes))
         }
-        return Rang(zone: zone, tranches: tranches)
+        return out.filter { !$0.cadre.isNull && $0.cadre.width > 0 }
+    }
+
+    /// Vides entre deux livres, de la taille d'un livre et bordés par un vrai bord.
+    static func trous(_ t: [Tranche], _ e: Etage, _ c: Contours) -> [Tranche] {
+        guard t.count > 1 else { return [] }
+        let l = t.map(\.cadre.width).sorted(), normal = l[l.count / 2]
+        return zip(t, t.dropFirst()).compactMap { a, b in
+            let w = b.cadre.minX - a.cadre.maxX, y = a.cadre.midY * Double(c.h) / Double(c.l), (y0, y1) = portee(e, a.cadre.maxX)
+            guard w > 0.6 * normal, w < 4 * normal else { return nil }
+            let p = a.pente * Double(c.l) / Double(c.h), t = 0.15 * w
+            guard c.meilleur(a.cadre.maxX - t, a.cadre.maxX + t, y, p, y0, y1).note > 0.5 || c.meilleur(b.cadre.minX - t, b.cadre.minX + t, y, p, y0, y1).note > 0.5 else { return nil }
+            return Tranche(cadre: CGRect(x: a.cadre.maxX, y: a.cadre.minY, width: w, height: a.cadre.height), pente: a.pente, lignes: [])
+        }
     }
 }
 

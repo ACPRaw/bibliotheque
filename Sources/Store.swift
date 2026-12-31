@@ -52,6 +52,8 @@ struct Place: Identifiable, Codable, Hashable {
     var texte = ""
     /// x, y, largeur, hauteur, en proportion de la photo.
     var cadre: [Double]
+    /// Inclinaison : déplacement horizontal du haut vers le bas, pour toute la hauteur de la photo.
+    var pente: Double?
     var rect: CGRect { cadre.count == 4 ? CGRect(x: cadre[0], y: cadre[1], width: cadre[2], height: cadre[3]) : .zero }
 }
 
