@@ -1,0 +1,188 @@
+import SwiftUI
+import PhotosUI
+
+struct FicheLivre: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var fermer
+    let id: UUID
+    @State private var modifier = false
+    @State private var supprimer = false
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let l = store.livre(id) {
+                    VStack(spacing: 22) {
+                        Couverture(livre: l, largeur: 150).padding(.top, 8)
+                        VStack(spacing: 5) {
+                            Text(l.titre).font(.system(.title2, design: .serif).bold()).foregroundStyle(Color.papier)
+                            if !l.auteur.isEmpty { Text(l.auteur).foregroundStyle(Color.papier.opacity(0.85)) }
+                            let infos = [l.editeur, l.annee, l.pages > 0 ? "\(l.pages) pages" : ""].filter { !$0.isEmpty }
+                            if !infos.isEmpty { Text(infos.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.papier.opacity(0.65)) }
+                        }
+                        .multilineTextAlignment(.center)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Picker("Statut", selection: .init(get: { l.statut }, set: { s in withAnimation { store.statut(id, s) } })) {
+                                ForEach(Statut.allCases) { Text($0.nom).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            HStack {
+                                Text(l.statut == .lu ? "Lu\(l.fini.map { " le " + $0.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "fr_FR"))) } ?? "")" : "J'ai lu ce livre")
+                                Spacer(); Coche(livre: l)
+                            }
+                            Divider()
+                            ChoixCategorie(choix: .init(get: { l.categorie }, set: { c in store.changer(id) { $0.categorie = c } }))
+                        }
+                        .bloc()
+                        apparence(l)
+                        if !l.resume.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) { Text("Résumé").font(.system(.headline, design: .serif)); Text(l.resume).font(.callout).opacity(0.85) }.bloc()
+                        }
+                        Button(role: .destructive) { supprimer = true } label: { Label("Supprimer de la bibliothèque", systemImage: "trash").frame(minHeight: 44) }
+                            .confirmationDialog("Supprimer « \(l.titre) » ?", isPresented: $supprimer, titleVisibility: .visible) {
+                                Button("Supprimer", role: .destructive) { fermer(); store.supprimer(id) }
+                                Button("Annuler", role: .cancel) {}
+                            }
+                    }
+                    .foregroundStyle(Color.papier).frame(maxWidth: 600).frame(maxWidth: .infinity).padding(18)
+                }
+            }
+            .background(Fond()).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Modifier") { modifier = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Fermer") { fermer() } }
+            }
+            .sheet(isPresented: $modifier) { if let l = store.livre(id) { Formulaire(livre: l) } }
+        }
+    }
+
+    private func apparence(_ l: Livre) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Sur l'étagère").font(.system(.headline, design: .serif))
+            HStack(alignment: .center, spacing: 18) {
+                Dos(livre: l)
+                VStack(alignment: .leading, spacing: 12) {
+                    Menu {
+                        Picker("Reliure", selection: .init(get: { l.reliure }, set: { r in store.changer(id) { $0.reliure = r } })) {
+                            Text("Comme les autres").tag(Reliure?.none)
+                            ForEach(Reliure.allCases) { Text($0.nom).tag(Reliure?.some($0)) }
+                        }
+                    } label: { HStack(spacing: 6) { Text(l.reliure?.nom ?? "Reliure : comme les autres").multilineTextAlignment(.leading); Image(systemName: "chevron.up.chevron.down").font(.caption) }.frame(minHeight: 40) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6)], spacing: 6) {
+                        pastille(l, nil, "Automatique")
+                        ForEach(Teintes.liste.indices, id: \.self) { pastille(l, $0, Teintes.liste[$0].0) }
+                    }
+                }
+            }
+        }
+        .bloc()
+    }
+
+    private func pastille(_ l: Livre, _ i: Int?, _ nom: String) -> some View {
+        Button { store.changer(id) { $0.teinte = i } } label: {
+            ZStack {
+                if let i { Circle().fill(Color(hex: Teintes.liste[i].1)) } else { Circle().fill(Color.noyer); Image(systemName: "wand.and.stars").font(.caption) }
+                Circle().stroke(l.teinte == i ? Color.laiton : .white.opacity(0.2), lineWidth: l.teinte == i ? 3 : 1)
+            }
+            .frame(width: 32, height: 32).frame(width: 36, height: 40)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Couleur \(nom)")
+    }
+}
+
+extension View {
+    func bloc() -> some View { frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Color.panneau, in: RoundedRectangle(cornerRadius: 14)) }
+}
+
+struct ChoixCategorie: View {
+    @EnvironmentObject var store: Store
+    @Binding var choix: UUID?
+    @State private var nouvelle = false
+    @State private var nom = ""
+    var body: some View {
+        HStack {
+            Text("Catégorie")
+            Spacer()
+            Menu {
+                Picker("Catégorie", selection: $choix) {
+                    Text("Sans catégorie").tag(UUID?.none)
+                    ForEach(store.d.categories) { Text($0.nom).tag(UUID?.some($0.id)) }
+                }
+                Button { nom = ""; nouvelle = true } label: { Label("Nouvelle catégorie", systemImage: "plus") }
+            } label: { HStack(spacing: 6) { Text(store.nomCategorie(choix)).lineLimit(1); Image(systemName: "chevron.up.chevron.down").font(.caption) }.frame(minHeight: 40) }
+            .accessibilityIdentifier("choix-categorie")
+        }
+        .alert("Nouvelle catégorie", isPresented: $nouvelle) {
+            TextField("Nom", text: $nom)
+            Button("Ajouter") { if let i = store.ajouterCategorie(nom) { choix = i } }
+            Button("Annuler", role: .cancel) {}
+        }
+    }
+}
+
+/// Ajout à la main ou correction d'une fiche.
+struct Formulaire: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var fermer
+    @State var livre: Livre
+    @State private var image: UIImage?
+    @State private var photo: PhotosPickerItem?
+    @State private var appareil = false
+    var apres: () -> Void = {}
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Titre", text: $livre.titre, axis: .vertical).accessibilityIdentifier("titre")
+                    TextField("Auteur", text: $livre.auteur).accessibilityIdentifier("auteur")
+                    TextField("Éditeur", text: $livre.editeur)
+                    TextField("Année", text: $livre.annee).keyboardType(.numberPad)
+                    LabeledContent("Pages") { TextField("0", value: $livre.pages, format: .number.grouping(.never)).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                    TextField("ISBN", text: $livre.isbn).keyboardType(.numbersAndPunctuation)
+                }
+                Section { ChoixCategorie(choix: $livre.categorie) }
+                Section("Couverture") {
+                    if let i = image ?? store.image(livre.id) { Image(uiImage: i).resizable().scaledToFit().frame(height: 150).frame(maxWidth: .infinity) }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { appareil = true } label: { Label("Prendre en photo", systemImage: "camera") } }
+                    PhotosPicker(selection: $photo, matching: .images) { Label("Choisir dans Photos", systemImage: "photo") }
+                }
+                Section("Résumé") { TextField("Résumé", text: $livre.resume, axis: .vertical).lineLimit(3...10) }
+            }
+            .scrollContentBackground(.hidden).background(Fond())
+            .navigationTitle(store.livre(livre.id) == nil ? "Nouveau livre" : "Modifier").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { fermer() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Enregistrer") {
+                        if let n = ISBN.normaliser(livre.isbn) { livre.isbn = n }
+                        livre.titre = livre.titre.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.garder(livre, image: image); fermer(); apres()
+                    }
+                    .disabled(livre.titre.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onChange(of: photo) { _, p in
+                Task { if let d = try? await p?.loadTransferable(type: Data.self), let i = UIImage(data: d) { image = i } }
+            }
+            .fullScreenCover(isPresented: $appareil) { Appareil { image = $0 }.ignoresSafeArea() }
+        }
+    }
+}
+
+struct Appareil: UIViewControllerRepresentable {
+    let pris: (UIImage) -> Void
+    @Environment(\.dismiss) private var fermer
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let c = UIImagePickerController(); c.sourceType = .camera; c.delegate = context.coordinator; return c
+    }
+    func updateUIViewController(_ c: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Delegue { Delegue(self) }
+    final class Delegue: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let vue: Appareil
+        init(_ v: Appareil) { vue = v }
+        func imagePickerController(_ p: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let i = info[.originalImage] as? UIImage { vue.pris(i) }
+            vue.fermer()
+        }
+        func imagePickerControllerDidCancel(_ p: UIImagePickerController) { vue.fermer() }
+    }
+}

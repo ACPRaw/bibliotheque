@@ -1,0 +1,32 @@
+name: IPA
+on: { push: { branches: [main] }, workflow_dispatch: }
+permissions: { contents: write }
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Compiler
+        run: |
+          set -o pipefail
+          xcodebuild -project Bibliotheque.xcodeproj -scheme Bibliotheque -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee build.log | grep -E 'error:|BUILD'
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Bibliotheque.app Payload/ && zip -qry Bibliotheque.ipa Payload
+      - name: Tests sur simulateur
+        run: |
+          mkdir -p /tmp/shots
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'iOS' in k for d in v if d['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          xcodebuild -project Bibliotheque.xcodeproj -scheme Bibliotheque -destination "id=$ID" -derivedDataPath build-sim test | tee test.log | grep -E 'error:|failed|passed|TEST|FICHE'
+      - name: Déposer dans la branche « sorties »
+        if: always()
+        run: |
+          mkdir out; cp Bibliotheque.ipa out/ || true
+          grep -E 'error:|warning: unre|BUILD' build.log > out/build.txt || true
+          grep -E 'error:|failed|passed|TEST|FICHE' test.log > out/test.txt || true
+          for f in /tmp/shots/*.png; do sips -Z 1400 "$f" --out "out/$(basename "$f")" >/dev/null || true; done
+          cd out && git init -q -b sorties && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Sorties de ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sorties
