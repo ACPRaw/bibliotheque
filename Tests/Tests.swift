@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Bibliotheque
 
 final class Tests: XCTestCase {
