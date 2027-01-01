@@ -93,7 +93,7 @@ final class UITests: XCTestCase {
         XCTAssert(id("meuble").label.contains("4 étagères") || id("meuble").label.contains("5 étagères"), id("meuble").label)
         app.buttons["Couleur Noyer"].tap(); sleep(1); shot("63-couleur")
         app.buttons["Remplir"].tap(); XCTAssert(id("tout-cocher").waitForExistence(timeout: 5)); sleep(1); shot("64-remplir")
-        for t in ["Germinal", "Dracula", "Candide", "Frankenstein", "Bel-Ami"] { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.tap() }
+        for t in ["Le Père Goriot", "Les Fleurs du mal", "Baskerville", "Une étude en rouge", "La Princesse"] { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.tap() }
         id("ranger-choix").tap(); sleep(2); shot("65-rempli"); id("meuble-ok").tap(); sleep(1)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "place").count, 5)
         // Glisser un livre de la réserve vers une étagère.

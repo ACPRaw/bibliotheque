@@ -91,14 +91,14 @@ private struct Monde: View, Equatable {
     }
 
     private func meuble(_ e: Piece.Element) -> some View {
-        let c = e.meuble.couleur, w = e.cadre.width, h = e.cadre.height
+        let c = e.meuble.couleur, w = e.cadre.width, h = e.cadre.height, clair = Teintes.claire([16, 8, 0].map { Double(c >> $0 & 255) / 255 })
         return Canvas { g, _ in
             g.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(teinte(c, -0.1)))
             for i in 0..<e.etages.count {
                 let y = Meuble.haut + Double(i) * Meuble.etage
                 let fond = CGRect(x: Meuble.cote, y: y, width: w - 2 * Meuble.cote, height: Meuble.etage - Meuble.planche)
-                g.fill(Path(fond), with: .color(teinte(c, -0.3)))
-                g.fill(Path(CGRect(x: fond.minX, y: y, width: fond.width, height: 16)), with: .linearGradient(Gradient(colors: [.black.opacity(0.22), .clear]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: y + 16)))
+                g.fill(Path(fond), with: .color(teinte(c, clair ? -0.13 : -0.28)))
+                g.fill(Path(CGRect(x: fond.minX, y: y, width: fond.width, height: 16)), with: .linearGradient(Gradient(colors: [.black.opacity(0.16), .clear]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: y + 16)))
                 let p = CGRect(x: Meuble.cote, y: y + Meuble.etage - Meuble.planche, width: fond.width, height: Meuble.planche)
                 g.fill(Path(p), with: .color(teinte(c)))
                 g.fill(Path(CGRect(x: p.minX, y: p.minY, width: p.width, height: 2)), with: .color(teinte(c, 0.35)))
