@@ -58,6 +58,8 @@ final class UITests: XCTestCase {
         id("dos").tap(); let b = id("tranche"); XCTAssert(b.waitForExistence(timeout: 5)); if !b.isHittable { app.swipeUp() }; b.tap()
         app.buttons["Prendre en photo"].tap(); XCTAssert(app.buttons["Valider"].waitForExistence(timeout: 5)); sleep(2); shot("17-recadrage")
         app.buttons["Valider"].tap(); sleep(1); shot("18-fiche-tranche")
+        id("couverture").tap(); app.buttons["Prendre en photo"].tap(); XCTAssert(app.buttons["Valider"].waitForExistence(timeout: 5)); sleep(2); shot("100-couverture")
+        app.buttons["Valider"].tap(); sleep(1); app.segmentedControls.buttons["Couverture"].tap(); sleep(1); shot("101-de-face")
         app.buttons["Fermer"].tap(); sleep(1); shot("19-etagere-tranche")
     }
 
@@ -131,6 +133,26 @@ final class UITests: XCTestCase {
         XCTAssertLessThan(id("pont").frame.midY, y - 15)
         app.buttons["Remplir"].tap(); XCTAssert(id("tout-cocher").waitForExistence(timeout: 5)); id("tout-cocher").tap(); id("ranger-choix").tap(); sleep(2); id("meuble-ok").tap(); sleep(1); shot("95-garnie")
         id("ou").tap(); id("ou").typeText("dracula\n"); sleep(1); shot("96-clignote"); XCTAssert(id("resultat").label.contains("Planche 1"), id("resultat").label)
+    }
+
+    func testApparence() {
+        lancer("-demo", "-meubles", "-relies"); continueAfterFailure = true
+        id("reglages").tap(); app.segmentedControls.buttons["Sombre"].tap(); sleep(1); shot("110-sombre-reglages")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(1); shot("111-sombre-accueil")
+        app.tabBars.buttons["Étagères"].tap(); XCTAssert(id("dos").waitForExistence(timeout: 5)); sleep(1); shot("112-sombre-etageres")
+        let premier = id("dos").label
+        id("affichage").tap(); sleep(1); shot("113-menu"); app.buttons["Auteur, de Z à A"].tap(); sleep(1); XCTAssertNotEqual(id("dos").label, premier)
+        id("affichage").tap(); app.buttons["Par couverture"].tap(); sleep(2); shot("114-couvertures")
+        app.buttons["Bibliothèque"].firstMatch.tap(); sleep(2); shot("115-biblio-couvertures")
+        id("affichage").tap(); app.buttons["Par tranche"].tap(); sleep(2); shot("116-biblio-sombre")
+        milieu(id("meuble"), 0.97, 0.5).tap(); sleep(1); id("trier-meuble").tap(); app.buttons["Titre, de A à Z"].tap(); sleep(1); app.buttons["Titre, de A à Z"].firstMatch.tap(); sleep(1); shot("117-trie")
+        app.tabBars.buttons["Lus"].tap(); id("trier").tap(); app.buttons["Titre, de A à Z"].tap(); sleep(1); shot("118-lus")
+        app.tabBars.buttons["Rechercher"].tap(); sleep(1); id("trier").tap(); app.buttons["Titre, de Z à A"].tap(); sleep(1); shot("119-recherche"); XCTAssert(id("ligne").label.hasPrefix("Vingt"), id("ligne").label)
+        id("ligne").tap(); sleep(1); shot("120-sombre-fiche"); app.buttons["Fermer"].firstMatch.tap(); sleep(1)
+        app.tabBars.buttons["Accueil"].tap(); sleep(1); id("reglages").tap(); app.segmentedControls.buttons["Clair"].tap(); app.buttons["Fond Lavande"].tap(); sleep(1); shot("121-lavande")
+        app.tabBars.buttons["Étagères"].tap(); sleep(1); shot("122-lavande-biblio")
+        // On remet les réglages d'origine pour les autres essais.
+        app.tabBars.buttons["Accueil"].tap(); app.buttons["Fond Sauge"].tap(); app.segmentedControls.buttons["Auto"].tap()
     }
 
     func testMarquePage() {

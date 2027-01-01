@@ -19,6 +19,7 @@ struct EcranScan: View {
     @State private var statut = Statut.aLire
     @State private var ajoutes = 0
     @State private var tranche: UIImage?
+    @State private var couverture: UIImage?
     @State private var occupe = false
     private let camera = AVCaptureDevice.default(for: .video)
 
@@ -67,8 +68,11 @@ struct EcranScan: View {
             case .recherche(let i):
                 HStack(spacing: 12) { ProgressView(); Text("Recherche du livre \(i)…") }.frame(maxWidth: .infinity, minHeight: 60)
             case .trouve(let l, let img):
-                entete(l, img)
-                BoutonTranche(existe: tranche != nil, pris: { tranche = $0 }, retirer: { tranche = nil }, occupe: $occupe)
+                entete(l, couverture ?? img)
+                HStack(spacing: 10) {
+                    BoutonPhoto(genre: .couverture, existe: couverture != nil, pris: { couverture = $0 }, retirer: { couverture = nil }, occupe: $occupe)
+                    BoutonPhoto(genre: .tranche, existe: tranche != nil, pris: { tranche = $0 }, retirer: { tranche = nil }, occupe: $occupe)
+                }
                 ChoixCategorie(choix: $categorie)
                 Picker("Statut", selection: $statut) { ForEach(Statut.allCases) { Text($0.nom).tag($0) } }.pickerStyle(.segmented)
                 HStack(spacing: 10) {
@@ -112,7 +116,7 @@ struct EcranScan: View {
     private func bouton(_ t: String, plein: Bool = false, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             Text(t).font(.dm(.subheadline, .semibold)).foregroundStyle(plein ? Color.white : Color.encre)
-                .frame(maxWidth: .infinity, minHeight: 48).background(plein ? Color.sapin : Color.carte, in: Capsule())
+                .frame(maxWidth: .infinity, minHeight: 48).background(plein ? Color.vert : Color.carte, in: Capsule())
         }.buttonStyle(.plain)
     }
 
@@ -127,7 +131,7 @@ struct EcranScan: View {
         if case .recherche = etape { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         if let l = store.parISBN(isbn) { etape = .deja(l); return }
-        etape = .recherche(isbn); statut = .aLire; tranche = nil
+        etape = .recherche(isbn); statut = .aLire; tranche = nil; couverture = nil
         Task {
             switch await Catalogue.chercher(isbn) {
             case .trouve(let f):
@@ -142,7 +146,7 @@ struct EcranScan: View {
         var l = livre
         l.categorie = categorie; l.statut = statut; l.fini = statut == .lu ? Date() : nil
         derniere = categorie?.uuidString ?? ""
-        store.garder(l, image: img, tranche: tranche)
+        store.garder(l, image: couverture ?? img, tranche: tranche)
         ajoutes += 1; etape = .attente
     }
 }

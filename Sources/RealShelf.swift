@@ -150,7 +150,7 @@ struct ScanEtagere: View {
     }
 
     private func plein(_ t: String, _ i: String, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Label(t, systemImage: i).font(.dm(.headline, .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(Color.sapin, in: Capsule()) }.buttonStyle(.plain)
+        Button(action: f) { Label(t, systemImage: i).font(.dm(.headline, .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(Color.vert, in: Capsule()) }.buttonStyle(.plain)
     }
 
     private func attente(_ t: String, _ p: Double) -> some View {
@@ -193,7 +193,7 @@ struct ScanEtagere: View {
                         Text(l?.titre ?? x.neuf?.fiche.titre ?? (x.titre.isEmpty ? "Texte illisible" : x.titre)).font(.dm(.body, .semibold)).lineLimit(2)
                         Text(l?.auteur ?? x.neuf?.fiche.auteur ?? "").font(.dm(.subheadline)).foregroundStyle(Color.gris).lineLimit(1)
                         Text(l != nil ? "Déjà dans ta bibliothèque" : x.neuf != nil ? "Nouveau" : "Non reconnu, touche pour choisir").font(.dm(.caption, .semibold))
-                            .foregroundStyle(l != nil ? Color.sapin : x.neuf != nil ? Color(hex: 0x2F5573) : Color(hex: 0xA0452B))
+                            .foregroundStyle(l != nil ? Color.sapin : x.neuf != nil ? Color.azur : Color.rouille)
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())

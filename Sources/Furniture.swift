@@ -135,7 +135,7 @@ private struct Monde: View, Equatable {
             g.fill(Path(CGRect(x: 0, y: 0, width: w, height: Meuble.haut)), with: .color(teinte(c, 0.14)))
             g.fill(Path(CGRect(x: 0, y: Meuble.haut - 1.5, width: w, height: 1.5)), with: .color(.black.opacity(0.14)))
         }
-        .frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: pont ? 0 : 4)).shadow(color: Color.encre.opacity(0.22), radius: 12, y: 9)
+        .frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: pont ? 0 : 4)).shadow(color: Color.charbon.opacity(0.22), radius: 12, y: 9)
         .accessibilityElement().accessibilityLabel(pont ? "\(e.meuble.nom), entre deux meubles" : "\(e.meuble.nom), \(e.etages.count) étagères").accessibilityIdentifier(pont ? "pont" : "meuble")
     }
 }
@@ -160,7 +160,7 @@ private struct Inconnu: View {
             if let photo, !place.cadre.isEmpty, let i = store.morceau(photo, place.rect) { Image(uiImage: i).resizable().scaledToFill() } else { Color.gris }
         }
         .frame(width: taille.width, height: taille.height).clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-        .overlay(alignment: .top) { Text("?").font(.dmFixe(12, .bold)).foregroundStyle(Color.encre).frame(width: 18, height: 18).background(Color(hex: 0xD9C27A), in: Circle()).padding(.top, 3) }
+        .overlay(alignment: .top) { Text("?").font(.dmFixe(12, .bold)).foregroundStyle(Color.charbon).frame(width: 18, height: 18).background(Color(hex: 0xD9C27A), in: Circle()).padding(.top, 3) }
     }
 }
 
@@ -173,6 +173,7 @@ struct Bibliotheque: View {
     @EnvironmentObject var store: Store
     @Environment(\.accessibilityReduceMotion) private var calme
     @AppStorage("plateau") private var plateau = true
+    @AppStorage("parCouverture") private var faces = false
     let ouvrir: (Livre) -> Void
 
     @State private var texte = ""
@@ -196,6 +197,7 @@ struct Bibliotheque: View {
     @State private var renommer = false
     @State private var nom = ""
     @State private var supprimer = false
+    @State private var tri: Tri?
     @State private var voirPhoto: Inconnue?
 
     private func monde(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - o.x) / s, y: (p.y - o.y) / s) }
@@ -249,6 +251,10 @@ struct Bibliotheque: View {
             Button("Enlever de l'étagère", role: .destructive) { withAnimation { store.changerPlanche(q.planche) { $0.places.removeAll { $0.id == q.place.id } } } }
             Button("Annuler", role: .cancel) {}
         } message: { _ in Text("Pour le déplacer, garde le doigt dessus puis glisse-le.") }
+        .confirmationDialog("Trier ce meuble ?", isPresented: .init(get: { tri != nil }, set: { if !$0 { tri = nil } }), titleVisibility: .visible, presenting: tri) { t in
+            Button(t.nom) { if let c = choisi { withAnimation(calme ? nil : .snappy) { store.trier(c, t) } } }
+            Button("Annuler", role: .cancel) {}
+        } message: { _ in Text("L'ordre actuel de ses livres sera remplacé.") }
         .alert("Nom du meuble", isPresented: $renommer) {
             TextField("Nom", text: $nom)
             Button("Enregistrer") { let n = nom.trimmingCharacters(in: .whitespaces); if !n.isEmpty, let c = choisi { store.changerMeuble(c) { $0.nom = n } } }
@@ -296,7 +302,7 @@ struct Bibliotheque: View {
                 Menu {
                     Button(action: ajouter) { Label("Ajouter un meuble", systemImage: "plus.rectangle.portrait") }
                     Button { choisi = nil; scan = true } label: { Label("Photographier ma bibliothèque", systemImage: "camera") }
-                } label: { Image(systemName: "plus").font(.system(size: 19, weight: .semibold)).foregroundStyle(.white).frame(width: 46, height: 46).background(Color.sapin, in: Circle()) }
+                } label: { Image(systemName: "plus").font(.system(size: 19, weight: .semibold)).foregroundStyle(.white).frame(width: 46, height: 46).background(Color.vert, in: Circle()) }
                 .accessibilityLabel("Ajouter").accessibilityIdentifier("ajouter-meuble")
             }
             if cherche {
@@ -348,7 +354,7 @@ struct Bibliotheque: View {
                 }
                 if !auto {
                     Button { withAnimation(calme ? nil : .snappy) { auto = true; ajuster() } } label: {
-                        Label("Tout voir", systemImage: "arrow.down.right.and.arrow.up.left").font(.dm(.subheadline, .semibold)).foregroundStyle(Color.encre).padding(.horizontal, 14).frame(minHeight: 42).background(Color.carte, in: Capsule()).shadow(color: Color.encre.opacity(0.18), radius: 6, y: 3)
+                        Label("Tout voir", systemImage: "arrow.down.right.and.arrow.up.left").font(.dm(.subheadline, .semibold)).foregroundStyle(Color.encre).padding(.horizontal, 14).frame(minHeight: 42).background(Color.carte, in: Capsule()).shadow(color: Color.charbon.opacity(0.18), radius: 6, y: 3)
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("tout-voir").padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
@@ -356,7 +362,7 @@ struct Bibliotheque: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped()
             .onChange(of: g.frame(in: .named("biblio")), initial: true) { _, r in ecran = r; ajuster() }
         }
-        .background(Color(hex: 0xF6F8F7))
+        .background(Color.piece)
         .onChange(of: tout) { _, _ in if action == .rien { withAnimation(calme ? nil : .snappy) { ajuster() } } }
         .task(id: action != .rien) { await defiler() }
         .sensoryFeedback(.impact(weight: .medium), trigger: bouge) { _, n in n }
@@ -393,7 +399,7 @@ struct Bibliotheque: View {
             poignee("chevron.compact.up", 60, 22, "poignee-haut", "Ajouter des étagères").offset(x: r.midX - 30, y: r.minY - 14).accessibilityAdjustableAction { d in if d == .increment { store.ajouterEtage(e.id) } else { store.retirerEtage(e.id) } }
             if let b = brouillon, action != .rien {
                 if case .meuble = action {} else {
-                    Text("Environ \(max(1, Int((max(b.largeur, e.cadre.width) - 36) / 40))) livres par étagère").font(.dm(.subheadline, .semibold)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 7).background(Color.encre, in: Capsule())
+                    Text("Environ \(max(1, Int((max(b.largeur, e.cadre.width) - 36) / 40))) livres par étagère").font(.dm(.subheadline, .semibold)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 7).background(Color.nuit, in: Capsule())
                         .fixedSize().position(x: ecran.width / 2, y: 24)
                 }
             }
@@ -401,7 +407,7 @@ struct Bibliotheque: View {
         .allowsHitTesting(false)
     }
     private func poignee(_ i: String, _ w: Double, _ h: Double, _ id: String, _ nom: String) -> some View {
-        Capsule().fill(Color.sapin).frame(width: w, height: h).overlay(Image(systemName: i).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)).overlay(Capsule().stroke(.white, lineWidth: 2))
+        Capsule().fill(Color.vert).frame(width: w, height: h).overlay(Image(systemName: i).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)).overlay(Capsule().stroke(.white, lineWidth: 2))
             .accessibilityElement().accessibilityIdentifier(id).accessibilityLabel(nom)
     }
     private func allonger(_ e: Piece.Element, _ d: AccessibilityAdjustmentDirection) { store.changerMeuble(e.id) { $0.largeur = max(140, e.cadre.width + (d == .increment ? 40 : -40)) } }
@@ -417,7 +423,7 @@ struct Bibliotheque: View {
             let p = aEcran(CGRect(x: (a.0.cadre.maxX + a.1.cadre.minX) / 2, y: min(e.cadre.maxY, q.cadre.maxY), width: 0, height: 0))
             Button { withAnimation(calme ? nil : .snappy) { if lie { store.decrocher(e.id, q.id) } else { store.relier(e.id, q.id, planche: false) } } } label: {
                 Image(systemName: "link").font(.system(size: 17, weight: .bold)).foregroundStyle(lie ? .white : Color.encre).frame(width: 44, height: 44)
-                    .background(lie ? Color(hex: 0xB4583C) : Color.carte, in: Circle()).shadow(color: Color.encre.opacity(0.3), radius: 5, y: 2)
+                    .background(lie ? Color(hex: 0xB4583C) : Color.carte, in: Circle()).shadow(color: Color.charbon.opacity(0.3), radius: 5, y: 2)
             }
             .buttonStyle(.plain).accessibilityLabel(lie ? "Décrocher de \(q.meuble.nom)" : "Accrocher à \(q.meuble.nom)").accessibilityIdentifier("maillon")
             .position(x: p.minX, y: min(p.minY - 4, ecran.height - 26))
@@ -558,7 +564,7 @@ struct Bibliotheque: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .bottom, spacing: 4) {
                         ForEach(l) { x in
-                            let v = UserDefaults.standard.object(forKey: "vraiesTranches") as? Bool ?? true, w = max(24, x.largeur(v) * 0.52)
+                            let v = UserDefaults.standard.object(forKey: "vraiesTranches") as? Bool ?? true, w = max(24, x.largeur(v, faces) * 0.52)
                             Dos(livre: x).scaleEffect(0.52, anchor: .bottom).frame(width: w, height: 96, alignment: .bottom)
                                 .overlay(Saisie(touche: { ouvrir(x) }, tenu: { saisir(Prise(livre: x.id), local($0)) }, glisse: { glisser(local($0)) }, lache: lacher))
                                 .accessibilityElement(children: .ignore).accessibilityLabel("\(x.titre), à ranger").accessibilityIdentifier("attente").accessibilityAddTraits(.isButton).accessibilityAction { ouvrir(x) }
@@ -584,8 +590,10 @@ struct Bibliotheque: View {
                 Button { nom = e.meuble.nom; renommer = true } label: { HStack(spacing: 7) { Text(e.meuble.nom).font(.dm(.headline, .semibold)).lineLimit(1); Image(systemName: "pencil").foregroundStyle(Color.sapin) }.frame(minHeight: 40) }.accessibilityIdentifier("nom-meuble")
                 Text("\(n) livre\(n > 1 ? "s" : "")").font(.dm(.subheadline)).foregroundStyle(Color.gris)
                 Spacer()
-                Button { supprimer = true } label: { Image(systemName: "trash").foregroundStyle(Color(hex: 0xA0452B)).frame(width: 44, height: 40) }.accessibilityLabel(e.meuble.pont == nil ? "Supprimer le meuble" : "Supprimer la planche")
-                Button { withAnimation(calme ? nil : .snappy) { choisi = nil; ajuster() } } label: { Text("OK").font(.dm(.headline, .semibold)).foregroundStyle(.white).padding(.horizontal, 18).frame(height: 40).background(Color.sapin, in: Capsule()) }.accessibilityIdentifier("meuble-ok")
+                Menu { ForEach(Tri.allCases) { t in Button(t.nom) { tri = t } } } label: { Image(systemName: "arrow.up.arrow.down").foregroundStyle(Color.sapin).frame(width: 44, height: 40) }
+                    .disabled(n < 2).opacity(n < 2 ? 0.4 : 1).accessibilityLabel("Trier les livres").accessibilityIdentifier("trier-meuble")
+                Button { supprimer = true } label: { Image(systemName: "trash").foregroundStyle(Color.rouille).frame(width: 44, height: 40) }.accessibilityLabel(e.meuble.pont == nil ? "Supprimer le meuble" : "Supprimer la planche")
+                Button { withAnimation(calme ? nil : .snappy) { choisi = nil; ajuster() } } label: { Text("OK").font(.dm(.headline, .semibold)).foregroundStyle(.white).padding(.horizontal, 18).frame(height: 40).background(Color.vert, in: Capsule()) }.accessibilityIdentifier("meuble-ok")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {

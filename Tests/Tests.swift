@@ -87,6 +87,46 @@ final class Tests: XCTestCase {
         s.supprimerMeuble(a); s.supprimerMeuble(b); XCTAssertEqual(s.aRanger.filter { $0.titre.hasPrefix("M") }.count, 8)
         _ = try s.importer(u); XCTAssertEqual(s.etages(b)[1].places.map(\.livre), noms); XCTAssertEqual(Store().etages(a).flatMap(\.places).count, 5)
     }
+    func testTri() {
+        let l = [("Émile", "Jean Zola"), ("Tome 10", "Anne Blanc"), ("Tome 2", "Anne Blanc"), ("abricot", "Paul Écume")].map { Livre(titre: $0.0, auteur: $0.1) }
+        func t(_ k: Tri) -> [String] { l.sorted(by: k.avant).map(\.titre) }
+        XCTAssertEqual(t(.titreAZ), ["abricot", "Émile", "Tome 2", "Tome 10"]); XCTAssertEqual(t(.titreZA), ["Tome 10", "Tome 2", "Émile", "abricot"])
+        XCTAssertEqual(t(.auteurAZ), ["Tome 2", "Tome 10", "abricot", "Émile"]); XCTAssertEqual(t(.auteurZA), ["Émile", "abricot", "Tome 2", "Tome 10"])
+    }
+    /// Textes lisibles (4,5:1) sur tous les fonds proposés, et sur des couleurs libres extrêmes, en clair et en sombre.
+    func testContrastes() {
+        func lum(_ c: UIColor, _ sombre: Bool) -> Double {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            c.resolvedColor(with: UITraitCollection(userInterfaceStyle: sombre ? .dark : .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
+            let v = [r, g, b].map { $0 <= 0.04045 ? Double($0) / 12.92 : pow((Double($0) + 0.055) / 1.055, 2.4) }
+            return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+        }
+        func contraste(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+        for h in Ambiance.choix.map(\.1) + [0x000000, 0xFF0000, 0x0000FF, 0x00FF00, 0x6000A0] { for s in [false, true] {
+            for role in [Ambiance.Role.fond, .carte] { for (n, t) in [("encre", Color.encre), ("gris", .gris), ("sapin", .sapin), ("rouille", .rouille)] {
+                let k = contraste(lum(UIColor(t), s), lum(Ambiance.uicolor(role, h, sombre: s), s))
+                XCTAssertGreaterThanOrEqual(k, 4.5, "\(n) sur \(String(h, radix: 16)) \(role) sombre \(s)")
+            } }
+        } }
+        for s in [false, true] { for f in [Color.vert, .nuit] { XCTAssertGreaterThanOrEqual(contraste(1, lum(UIColor(f), s)), 4.5) } }
+    }
+    func testCouverture() throws {
+        let p = Demo.photoCouverture.reduite(1800), c = try XCTUnwrap(Tranche.detecter(p, .couverture)), r = try XCTUnwrap(Tranche.redresser(p, c, .couverture))
+        XCTAssertEqual(r.size.width / r.size.height, 800.0 / 1200, accuracy: 0.03)
+    }
+    @MainActor func testPresentation() {
+        UserDefaults.standard.set(false, forKey: "parCouverture")
+        let s = Store(), e = CGSize(width: 390, height: 520), livres = ["C", "a", "É", "b", "D", "f"].map { Livre(titre: $0, pages: 300) }; livres.forEach { s.garder($0) }
+        let a = s.ajouterMeuble(etages: 2, ecran: e), b = s.ajouterMeuble(etages: 2, ecran: e)
+        defer { s.supprimerMeuble(a); s.supprimerMeuble(b); livres.forEach { s.supprimer($0.id) } }
+        s.changerMeuble(a) { $0.largeur = 170 }; s.remplir(a, livres.map(\.id))
+        func c(_ i: UUID) -> CGRect { s.cadre(s.meubles.first { $0.id == i }!) }
+        let avant = [c(a), c(b)]
+        s.presenter(parCouverture: true); XCTAssertGreaterThan(c(a).width, avant[0].width); XCTAssertFalse(c(a).insetBy(dx: 1, dy: 1).intersects(c(b)))
+        s.presenter(parCouverture: false); XCTAssertEqual([c(a), c(b)], avant)
+        s.trier(a, .titreAZ); XCTAssertEqual(s.etages(a).flatMap(\.places).compactMap { s.livre($0.livre!)?.titre }, ["a", "b", "C", "D", "É", "f"])
+        s.trier(a, .titreZA); XCTAssertEqual(s.etages(a).flatMap(\.places).compactMap { s.livre($0.livre!)?.titre }, ["f", "É", "D", "C", "b", "a"])
+    }
     @MainActor func testLiens() throws {
         let s = Store(), e = CGSize(width: 390, height: 520)
         let livres = (0..<10).map { Livre(titre: "L\($0)", pages: 600) }; livres.forEach { s.garder($0) }

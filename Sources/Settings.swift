@@ -5,15 +5,35 @@ struct Reglages: View {
     @AppStorage("reliure") private var reliure = Reliure.texte
     @AppStorage("vraiesTranches") private var vraies = true
     @AppStorage("prenom") private var prenom = ""
+    @AppStorage("apparence") private var apparence = Apparence.auto
+    @AppStorage("fond") private var fond = Ambiance.defaut
+    @AppStorage("parCouverture") private var faces = false
     @State private var sauvegarde: URL?
     @State private var message: String?
     private let exemple: [Livre] = Array(Demo.livres([]).prefix(6))
     var body: some View {
         List {
             Section {
-                HStack(alignment: .bottom, spacing: 1.5) { ForEach(exemple) { Dos(livre: neutre($0)) } }
-                    .frame(maxWidth: .infinity).padding(.top, 14).listRowBackground(Color(hex: 0xD6E1DB)).listRowInsets(.init())
+                Picker("Mode", selection: $apparence) { ForEach(Apparence.allCases) { Text($0.nom).tag($0) } }.pickerStyle(.segmented).accessibilityIdentifier("apparence")
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Couleur de fond")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: 8)], spacing: 8) {
+                        ForEach(Ambiance.choix, id: \.1) { c in
+                            Button { fond = c.1 } label: {
+                                Circle().fill(Ambiance.couleur(.fond, c.1)).overlay(Circle().stroke(fond == c.1 ? Color.encre : Color.encre.opacity(0.25), lineWidth: fond == c.1 ? 3 : 1)).frame(width: 38, height: 38).frame(width: 46, height: 46)
+                            }.buttonStyle(.plain).accessibilityLabel("Fond \(c.0)").accessibilityAddTraits(fond == c.1 ? .isSelected : [])
+                        }
+                        ColorPicker("Autre couleur de fond", selection: .init(get: { Color(hex: UInt(fond)) }, set: { fond = Ambiance.hex($0) }), supportsOpacity: false).labelsHidden().frame(width: 46, height: 46)
+                    }
+                }.padding(.vertical, 4)
+            } header: { titre("Apparence") } footer: {
+                Text("« Auto » suit le mode clair ou sombre de l'iPhone. La couleur choisie est adoucie pour que les textes restent lisibles.").font(.dm(.caption)).foregroundStyle(Color.gris)
+            }.listRowBackground(Color.carte)
+            Section {
+                HStack(alignment: .bottom, spacing: 1.5) { ForEach(exemple.prefix(faces ? 3 : 6)) { Dos(livre: neutre($0)) } }
+                    .frame(maxWidth: .infinity).padding(.top, 14).listRowBackground(Color.piece).listRowInsets(.init())
                     .accessibilityHidden(true)
+                Picker("Ranger les livres", selection: .init(get: { faces }, set: { store.presenter(parCouverture: $0) })) { Text("Par tranche").tag(false); Text("Par couverture").tag(true) }.pickerStyle(.segmented).listRowBackground(Color.carte)
                 Picker("Reliure des livres", selection: $reliure) { ForEach(Reliure.allCases) { Text($0.nom).tag($0) } }
                     .pickerStyle(.inline).labelsHidden().listRowBackground(Color.carte)
                 Toggle("Afficher les vraies tranches", isOn: $vraies).listRowBackground(Color.carte)

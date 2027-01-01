@@ -2,11 +2,21 @@ import SwiftUI
 
 extension Color {
     init(hex: UInt) { self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
-    static let brume = Color(hex: 0xE9EFEC)
-    static let carte = Color.white
-    static let encre = Color(hex: 0x22332C)
-    static let gris = Color(hex: 0x52645C)
-    static let sapin = Color(hex: 0x2F6B53)
+    private static func duo(_ clair: UInt, _ sombre: UInt) -> Color { Color(UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? sombre : clair)) }) }
+    /// Le fond et les cartes suivent la couleur choisie dans les réglages.
+    static var brume: Color { Ambiance.couleur(.fond) }
+    static var carte: Color { Ambiance.couleur(.carte) }
+    static var piece: Color { Ambiance.couleur(.piece) }
+    static let encre = duo(0x22332C, 0xE8EDEA)
+    static let gris = duo(0x4F6058, 0xAAB6B0)
+    /// Textes, icônes et boutons sans fond.
+    static let sapin = duo(0x2F6B53, 0x7FCBA8)
+    static let rouille = duo(0xA0452B, 0xF09A80)
+    static let azur = duo(0x2F5573, 0x9CC4E4)
+    /// Fonds pleins portant du texte blanc, et texte posé sur une couleur claire.
+    static let vert = duo(0x2F6B53, 0x2E7459)
+    static let nuit = duo(0x22332C, 0x41574D)
+    static let charbon = Color(hex: 0x22332C)
     static let ruban = Color(hex: 0x2F6B53)
     static let bois = Color(hex: 0xE2C9A4)
 }
@@ -38,7 +48,7 @@ enum Teintes {
         let c = v.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.2
     }
-    static func texte(_ l: Livre) -> Color { claire(l) ? .encre : .white }
+    static func texte(_ l: Livre) -> Color { claire(l) ? .charbon : .white }
     private static func rvb(_ h: UInt) -> [Double] { [h >> 16 & 255, h >> 8 & 255, h & 255].map { Double($0) / 255 } }
 }
 
@@ -46,7 +56,10 @@ extension Livre {
     /// Nombre stable d'un lancement à l'autre, pour varier tailles et couleurs.
     var hasard: Int { let u = id.uuid; return Int(u.15) * 7 + Int(u.14) * 3 + Int(u.13) }
     var hauteur: CGFloat { 150 + CGFloat(hasard % 7) * 5 }
-    func largeur(_ vraies: Bool) -> CGFloat {
+    /// Présenté de face (par sa couverture) ou par la tranche.
+    func deFace(_ faces: Bool) -> Bool { face ?? faces }
+    func largeur(_ vraies: Bool, _ faces: Bool) -> CGFloat {
+        if deFace(faces) { return (hauteur / 1.5).rounded() }
         if vraies, let t = tranche { return min(max(hauteur * t, 13), 95) }
         return 31 + CGFloat(min(pages == 0 ? 250 : pages, 900)) / 900 * 25
     }
@@ -57,11 +70,14 @@ struct Dos: View {
     @EnvironmentObject var store: Store
     @AppStorage("reliure") private var generale = Reliure.texte
     @AppStorage("vraiesTranches") private var vraies = true
+    @AppStorage("parCouverture") private var faces = false
     let livre: Livre
     var body: some View {
-        let style = livre.reliure ?? generale, w = livre.largeur(vraies), h = livre.hauteur
+        let style = livre.reliure ?? generale, w = livre.largeur(vraies, faces), h = livre.hauteur
         ZStack {
-            if vraies, let photo = store.tranche(livre) {
+            if livre.deFace(faces) {
+                if let i = store.image(livre.id) { Image(uiImage: i).resizable().scaledToFill().frame(width: w, height: h) } else { CouvertureDessinee(livre: livre, largeur: w).frame(width: w, height: h) }
+            } else if vraies, let photo = store.tranche(livre) {
                 Image(uiImage: photo).resizable().frame(width: w, height: h)
             } else {
                 fond(style, w, h)
@@ -81,7 +97,7 @@ struct Dos: View {
         }
         .frame(width: w, height: h)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-        .shadow(color: Color.encre.opacity(0.14), radius: 2, x: 1)
+        .shadow(color: Color.charbon.opacity(0.14), radius: 2, x: 1)
         .contentShape(Rectangle())
     }
 
@@ -98,7 +114,7 @@ struct Dos: View {
         .frame(width: w, height: h)
     }
 
-    private var dorure: Color { Teintes.claire(livre) ? .encre : Color(hex: 0xF6DDA6) }
+    private var dorure: Color { Teintes.claire(livre) ? .charbon : Color(hex: 0xF6DDA6) }
 
     @ViewBuilder private func fond(_ s: Reliure, _ w: CGFloat, _ h: CGFloat) -> some View {
         ZStack {
@@ -136,7 +152,7 @@ enum Evaluation {
         return [Double(r), Double(g), Double(b)]
     }
     static func fond(_ n: Int) -> Color { let c = rvb(n); return Color(red: c[0], green: c[1], blue: c[2]) }
-    static func texte(_ n: Int) -> Color { Teintes.claire(rvb(n)) ? .encre : .white }
+    static func texte(_ n: Int) -> Color { Teintes.claire(rvb(n)) ? .charbon : .white }
 }
 
 struct Pastille: View {
@@ -152,6 +168,7 @@ struct Rayon: Identifiable { let id: String; let nom: String; let livres: [Livre
 /// Un rayon par catégorie, puis autant de planches en bois clair qu'il en faut.
 struct Etageres: View {
     @AppStorage("vraiesTranches") private var vraies = true
+    @AppStorage("parCouverture") private var faces = false
     let rayons: [Rayon]
     let largeur: CGFloat
     let ouvrir: (Livre) -> Void
@@ -184,14 +201,14 @@ struct Etageres: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).padding(.top, 14)
-            RoundedRectangle(cornerRadius: 3).fill(Color.bois).frame(height: 12).shadow(color: Color.encre.opacity(0.16), radius: 7, y: 7)
+            RoundedRectangle(cornerRadius: 3).fill(Color.bois).frame(height: 12).shadow(color: Color.charbon.opacity(0.16), radius: 7, y: 7)
         }
     }
 
     private func decouper(_ livres: [Livre], _ place: CGFloat) -> [[Livre]] {
         var out: [[Livre]] = [], x: CGFloat = 0
         for l in livres {
-            let w = l.largeur(vraies)
+            let w = l.largeur(vraies, faces)
             if out.isEmpty || x + w > place { out.append([]); x = 0 }
             out[out.count - 1].append(l); x += w + 2
         }
@@ -208,7 +225,7 @@ struct Couverture: View {
             if let i = store.image(livre.id) { Image(uiImage: i).resizable().scaledToFill() } else { CouvertureDessinee(livre: livre, largeur: largeur) }
         }
         .frame(width: largeur, height: largeur * 1.5).clipShape(RoundedRectangle(cornerRadius: 6))
-        .shadow(color: Color.encre.opacity(0.2), radius: largeur * 0.06, y: largeur * 0.05)
+        .shadow(color: Color.charbon.opacity(0.2), radius: largeur * 0.06, y: largeur * 0.05)
         .accessibilityHidden(true)
     }
 }

@@ -10,6 +10,7 @@ struct Chercher: View {
     @State private var trouve: Trouvaille?
     @State private var etat = Etat.vide
     @State private var essai = 0
+    @AppStorage("triRecherche") private var ordre = Tri.titreAZ
 
     private var resultats: [Livre] {
         let mots = texte.simple.split(separator: " ")
@@ -17,7 +18,7 @@ struct Chercher: View {
             guard statut == nil || l.statut == statut else { return false }
             let foin = "\(l.titre) \(l.auteur) \(l.editeur) \(l.isbn) \(l.annee) \(store.nomCategorie(l.categorie))".simple
             return mots.allSatisfy { foin.contains($0) }
-        }.sorted { $0.titre.simple < $1.titre.simple }
+        }.sorted(by: ordre.avant)
     }
 
     var body: some View {
@@ -28,6 +29,11 @@ struct Chercher: View {
                 if partout { tous } else { miens }
             }
             .scrollContentBackground(.hidden).background(Fond()).navigationTitle("Rechercher")
+            .toolbar {
+                if !partout {
+                    Menu { Picker("Trier", selection: $ordre) { ForEach(Tri.allCases) { Text($0.nom).tag($0) } } } label: { Image(systemName: "arrow.up.arrow.down") }.accessibilityLabel("Trier").accessibilityIdentifier("trier")
+                }
+            }
             .searchable(text: $texte, placement: .navigationBarDrawer(displayMode: .always), prompt: partout ? "Titre, auteur ou ISBN" : "Titre, auteur, catégorie, ISBN")
             .autocorrectionDisabled()
             .sheet(item: $ouvert) { l in FicheLivre(id: l.id) }
@@ -115,7 +121,7 @@ struct Vignette: View {
             else { CouvertureDessinee(livre: .init(titre: trouvaille.fiche.titre, auteur: trouvaille.fiche.auteur, teinte: trouvaille.fiche.titre.count % Teintes.liste.count), largeur: largeur) }
         }
         .frame(width: largeur, height: largeur * 1.5).clipShape(RoundedRectangle(cornerRadius: 5))
-        .shadow(color: Color.encre.opacity(0.2), radius: 3, y: 2).accessibilityHidden(true)
+        .shadow(color: Color.charbon.opacity(0.2), radius: 3, y: 2).accessibilityHidden(true)
     }
 }
 
@@ -149,7 +155,7 @@ struct FicheTrouvaille: View {
                             ChoixCategorie(choix: $categorie)
                             Picker("Statut", selection: $statut) { ForEach(Statut.allCases) { Text($0.nom).tag($0) } }.pickerStyle(.segmented)
                             Button(action: ajouter) {
-                                Text("Ajouter à ma bibliothèque").font(.dm(.headline, .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 50).background(Color.sapin, in: Capsule())
+                                Text("Ajouter à ma bibliothèque").font(.dm(.headline, .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 50).background(Color.vert, in: Capsule())
                             }.buttonStyle(.plain).accessibilityIdentifier("ajouter")
                         }.bloc()
                     }

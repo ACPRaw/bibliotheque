@@ -16,7 +16,7 @@ struct BibliothequeApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            Racine().environmentObject(store).preferredColorScheme(.light).tint(.sapin).font(.dm(.body)).foregroundStyle(Color.encre)
+            Racine().environmentObject(store).tint(.sapin).font(.dm(.body)).foregroundStyle(Color.encre)
         }
     }
 }
@@ -24,6 +24,8 @@ struct BibliothequeApp: App {
 struct Racine: View {
     @EnvironmentObject var store: Store
     @State private var scan = false
+    @AppStorage("apparence") private var apparence = Apparence.auto
+    @AppStorage("fond") private var fond = Ambiance.defaut
     var body: some View {
         TabView(selection: $store.onglet) {
             Accueil(scan: $scan).tabItem { Label("Accueil", systemImage: "books.vertical.fill") }.tag(0)
@@ -31,6 +33,9 @@ struct Racine: View {
             Lus().tabItem { Label("Lus", systemImage: "checkmark.circle.fill") }.tag(2)
             Chercher().tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(3)
         }
+        .onAppear { apparence.appliquer() }
+        .onChange(of: apparence) { _, a in a.appliquer() }
+        .onChange(of: fond) { _, _ in store.objectWillChange.send() }
         .fullScreenCover(isPresented: $scan) { EcranScan() }
         .onOpenURL { u in store.erreur = store.importerEtDire(u) }
         .alert("Bibliothèque", isPresented: .init(get: { store.erreur != nil }, set: { if !$0 { store.erreur = nil } })) { Button("OK") {} } message: { Text(store.erreur ?? "") }
@@ -38,6 +43,7 @@ struct Racine: View {
 }
 
 struct Fond: View {
+    @AppStorage("fond") private var fond = Ambiance.defaut
     var body: some View {
         Color.brume.ignoresSafeArea()
     }
@@ -63,7 +69,7 @@ struct BoutonScan: View {
         Button(action: action) {
             Label("Scanner un livre", systemImage: "barcode.viewfinder").font(.dm(.headline, .semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 15)
-                .background(Color.encre, in: Capsule())
+                .background(Color.nuit, in: Capsule())
         }
         .buttonStyle(.plain).accessibilityIdentifier("scanner")
     }
@@ -135,7 +141,7 @@ struct Accueil: View {
                 HStack(spacing: 8) {
                     Button { withAnimation(.snappy) { store.statut(l.id, .lu) } } label: {
                         Label("Fini", systemImage: "checkmark").font(.dm(.subheadline, .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 20).frame(height: 44).background(Color.sapin, in: Capsule())
+                            .padding(.horizontal, 20).frame(height: 44).background(Color.vert, in: Capsule())
                     }
                     .buttonStyle(.plain).accessibilityLabel("J'ai fini \(l.titre)").accessibilityIdentifier("fini")
                     boutonCroix(l)
@@ -143,7 +149,7 @@ struct Accueil: View {
             }
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .leading)
         }
-        .padding(16).background(Color.carte, in: RoundedRectangle(cornerRadius: 24)).shadow(color: Color.encre.opacity(0.08), radius: 9, y: 6).contentShape(Rectangle())
+        .padding(16).background(Color.carte, in: RoundedRectangle(cornerRadius: 24)).shadow(color: Color.charbon.opacity(0.08), radius: 9, y: 6).contentShape(Rectangle())
         .onTapGesture { ouvert = l }
     }
 
@@ -171,9 +177,11 @@ struct EcranEtageres: View {
     @State private var ouvert: Livre?
     @State private var categories = false
     @State private var vraie = false
+    @AppStorage("tri") private var ordre = Tri.auteurAZ
+    @AppStorage("parCouverture") private var faces = false
 
     private var rayons: [Rayon] {
-        let tri = store.d.livres.sorted { ($0.auteur.nomDeFamille, $0.titre.simple) < ($1.auteur.nomDeFamille, $1.titre.simple) }
+        let tri = store.d.livres.sorted(by: ordre.avant)
         var r = store.d.categories.map { c in Rayon(id: c.id.uuidString, nom: c.nom, livres: tri.filter { $0.categorie == c.id }) }
         r.append(Rayon(id: "sans", nom: "Sans catégorie", livres: tri.filter { $0.categorie == nil }))
         return r.filter { !$0.livres.isEmpty && (filtre == nil || $0.id == filtre?.uuidString) }
@@ -209,6 +217,14 @@ struct EcranEtageres: View {
             .background(Fond()).navigationTitle("Étagères").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { categories = true } label: { Image(systemName: "folder.badge.plus") }.accessibilityLabel("Catégories").accessibilityIdentifier("categories") }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Ranger par", selection: .init(get: { faces }, set: { f in withAnimation { store.presenter(parCouverture: f) } })) {
+                            Label("Par tranche", systemImage: "books.vertical").tag(false); Label("Par couverture", systemImage: "book.closed").tag(true)
+                        }
+                        if !vraie { Picker("Trier", selection: $ordre) { ForEach(Tri.allCases) { Text($0.nom).tag($0) } } }
+                    } label: { Image(systemName: "line.3.horizontal.decrease") }.accessibilityLabel("Affichage et tri").accessibilityIdentifier("affichage")
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button { scan = true } label: { Image(systemName: "barcode.viewfinder") }.accessibilityLabel("Scanner un livre") }
             }
             .sheet(item: $ouvert) { l in FicheLivre(id: l.id) }
@@ -219,7 +235,7 @@ struct EcranEtageres: View {
     private func puce(_ nom: String, _ id: UUID?) -> some View {
         Button { withAnimation(.snappy) { filtre = id } } label: {
             Text(nom).font(.dm(.subheadline, .medium)).foregroundStyle(filtre == id ? Color.white : Color.encre)
-                .padding(.horizontal, 14).frame(minHeight: 38).background(filtre == id ? Color.sapin : Color.carte, in: Capsule())
+                .padding(.horizontal, 14).frame(minHeight: 38).background(filtre == id ? Color.vert : Color.carte, in: Capsule())
         }
         .buttonStyle(.plain).accessibilityAddTraits(filtre == id ? .isSelected : [])
     }
@@ -234,8 +250,11 @@ extension String {
 struct Lus: View {
     @EnvironmentObject var store: Store
     @State private var ouvert: Livre?
+    /// nil : par date de lecture.
+    @AppStorage("triLus") private var ordre: Tri?
     private var annees: [(String, [Livre])] {
-        Dictionary(grouping: store.lus) { l in l.fini.map { String(Calendar.current.component(.year, from: $0)) } ?? "Sans date" }.sorted { $0.key > $1.key }
+        if let ordre { return [(ordre.nom, store.lus.sorted(by: ordre.avant))] }
+        return         Dictionary(grouping: store.lus) { l in l.fini.map { String(Calendar.current.component(.year, from: $0)) } ?? "Sans date" }.sorted { $0.key > $1.key }
     }
     var body: some View {
         NavigationStack {
@@ -254,6 +273,10 @@ struct Lus: View {
                 }
             }
             .background(Fond()).navigationTitle("Livres lus")
+            .toolbar {
+                Menu { Picker("Trier", selection: $ordre) { Text("Par date de lecture").tag(Tri?.none); ForEach(Tri.allCases) { Text($0.nom).tag(Tri?.some($0)) } } } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .accessibilityLabel("Trier").accessibilityIdentifier("trier")
+            }
             .sheet(item: $ouvert) { l in FicheLivre(id: l.id) }
         }
     }

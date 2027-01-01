@@ -65,7 +65,14 @@ struct FicheLivre: View {
     private func apparence(_ l: Livre) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sur l'étagère").font(.dm(.headline, .semibold))
-            BoutonTranche(existe: l.tranche != nil, pris: { store.poserTranche(id, $0) }, retirer: { store.poserTranche(id, nil) })
+            Text("Photographie la couverture et la tranche, puis choisis comment ranger le livre.").font(.dm(.subheadline)).foregroundStyle(Color.gris)
+            HStack(spacing: 10) {
+                BoutonPhoto(genre: .couverture, existe: store.image(id) != nil, pris: { store.poserCouverture(id, $0) }, retirer: { store.poserCouverture(id, nil) })
+                BoutonPhoto(genre: .tranche, existe: l.tranche != nil, pris: { store.poserTranche(id, $0) }, retirer: { store.poserTranche(id, nil) })
+            }
+            Picker("Rangé par", selection: .init(get: { l.face }, set: { f in withAnimation { store.changer(id) { $0.face = f } } })) {
+                Text("Auto").tag(Bool?.none); Text("Couverture").tag(Bool?.some(true)); Text("Tranche").tag(Bool?.some(false))
+            }.pickerStyle(.segmented).accessibilityIdentifier("range-par")
             Divider()
             HStack(alignment: .center, spacing: 18) {
                 Dos(livre: l)
@@ -215,8 +222,6 @@ struct Formulaire: View {
     @Environment(\.dismiss) private var fermer
     @State var livre: Livre
     @State private var image: UIImage?
-    @State private var photo: PhotosPickerItem?
-    @State private var appareil = false
     var apres: () -> Void = {}
     var body: some View {
         NavigationStack {
@@ -232,8 +237,7 @@ struct Formulaire: View {
                 Section { ChoixCategorie(choix: $livre.categorie) }
                 Section("Couverture") {
                     if let i = image ?? store.image(livre.id) { Image(uiImage: i).resizable().scaledToFit().frame(height: 150).frame(maxWidth: .infinity) }
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { appareil = true } label: { Label("Prendre en photo", systemImage: "camera") } }
-                    PhotosPicker(selection: $photo, matching: .images) { Label("Choisir dans Photos", systemImage: "photo") }
+                    BoutonPhoto(genre: .couverture, existe: image != nil, pris: { image = $0 }, retirer: { image = nil })
                 }
                 Section("Résumé") { TextField("Résumé", text: $livre.resume, axis: .vertical).lineLimit(3...10) }
             }
@@ -250,10 +254,6 @@ struct Formulaire: View {
                     .disabled(livre.titre.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .onChange(of: photo) { _, p in
-                Task { if let d = try? await p?.loadTransferable(type: Data.self), let i = UIImage(data: d) { image = i } }
-            }
-            .fullScreenCover(isPresented: $appareil) { Appareil { image = $0 }.ignoresSafeArea() }
         }
     }
 }

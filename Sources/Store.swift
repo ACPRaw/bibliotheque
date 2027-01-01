@@ -45,10 +45,12 @@ struct Livre: Identifiable, Codable, Hashable {
     var evaluation: Int?
     /// Marque-page : la page en cours.
     var page: Int?
+    /// Vrai : présenté par sa couverture ; faux : par la tranche ; nil : comme les autres.
+    var face: Bool?
     var avancement: Double? { page.flatMap { pages > 0 ? min(1, Double($0) / Double(pages)) : nil } }
 
     enum CodingKeys: String, CodingKey {
-        case id, isbn, titre, auteur, editeur, annee, pages, resume, categorie, statut, ajoute, fini, reliure, teinte, teinteAuto, tranche, notes, evaluation, page
+        case id, isbn, titre, auteur, editeur, annee, pages, resume, categorie, statut, ajoute, fini, reliure, teinte, teinteAuto, tranche, notes, evaluation, page, face
     }
 }
 
@@ -100,6 +102,8 @@ struct Lien: Codable, Hashable { var a: UUID, b: UUID }
 
 struct Donnees: Codable {
     var liens: [Lien]?
+    /// Place des meubles avant le passage en couvertures, pour la retrouver ensuite.
+    var reperes: [Meuble]?
     var livres: [Livre] = []
     var planches: [Planche]?
     var meubles: [Meuble]?
@@ -225,8 +229,9 @@ final class Store: ObservableObject {
         return         (meubles.count > 1 ? "\(m.nom), étagère " : "Étagère ") + "\(etage + 1), \(i == 0 ? "1er" : "\(i + 1)e") livre"
     }
 
+    private static var faces: Bool { UserDefaults.standard.bool(forKey: "parCouverture") }
     private static var vraies: Bool { UserDefaults.standard.object(forKey: "vraiesTranches") as? Bool ?? true }
-    func largeur(_ p: Place, _ livres: [UUID: Livre]) -> Double { p.livre.flatMap { livres[$0] }.map { Double($0.largeur(Self.vraies)) } ?? 34 }
+    func largeur(_ p: Place, _ livres: [UUID: Livre]) -> Double { p.livre.flatMap { livres[$0] }.map { Double($0.largeur(Self.vraies, Self.faces)) } ?? 34 }
     var parId: [UUID: Livre] { Dictionary(d.livres.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
     /// Largeur occupée par l'étagère la plus remplie, montants compris.
     func besoin(_ m: UUID, _ livres: [UUID: Livre]) -> Double {
@@ -446,6 +451,40 @@ final class Store: ObservableObject {
         enregistrer()
     }
 
+    /// Les couvertures prennent plus de place que les tranches : les meubles s'écartent, puis reviennent.
+    func presenter(parCouverture: Bool) {
+        guard parCouverture != Self.faces else { return }
+        if parCouverture { d.reperes = meubles }
+        UserDefaults.standard.set(parCouverture, forKey: "parCouverture")
+        if !parCouverture {
+            for r in d.reperes ?? [] { if let i = meubles.firstIndex(where: { $0.id == r.id }) { d.meubles![i].x = r.x; d.meubles![i].bas = r.bas } }
+            d.reperes = nil
+        }
+        for m in meubles { pousser(m.id) }
+        enregistrer()
+    }
+
+    /// Remet tous les livres d'un meuble dans l'ordre, en remplissant les étagères une à une.
+    func trier(_ m: UUID, _ tri: Tri) {
+        guard let meuble = meubles.first(where: { $0.id == m }) else { return }
+        let l = parId; var t = planches; let miennes = t.indices.filter { t[$0].meuble == m }; guard !miennes.isEmpty else { return }
+        let place = cadre(meuble, l).width - 2 * (Meuble.cote + Meuble.marge)
+        var places: [Place] = []
+        for i in miennes {
+            places += t[i].places.map { p in var p = p; if p.photo == nil, !p.cadre.isEmpty { p.photo = t[i].photo }; return p }
+            t[i].places = []
+        }
+        // Les livres non reconnus vont à la fin.
+        let connus = places.filter { $0.livre.flatMap { l[$0] } != nil }.sorted { tri.avant(l[$0.livre!]!, l[$1.livre!]!) }
+        var k = 0, x = 0.0
+        for p in connus + places.filter({ $0.livre.flatMap { l[$0] } == nil }) {
+            let w = largeur(p, l) + Meuble.joint
+            if x + w > place, x > 0, k < miennes.count - 1 { k += 1; x = 0 }
+            t[miennes[k]].places.append(p); x += w
+        }
+        d.planches = t; pousser(m); enregistrer()
+    }
+
     /// Range plusieurs livres à la suite, étagère par étagère ; le meuble gagne des étagères s'il est plein.
     func remplir(_ m: UUID, _ ids: [UUID]) {
         guard let meuble = meubles.first(where: { $0.id == m }) else { return }
@@ -553,6 +592,11 @@ final class Store: ObservableObject {
     func poserTranche(_ id: UUID, _ i: UIImage?) {
         guard let l = livre(id) else { return }
         if let i { garder(l, tranche: i) } else { effacer(id, "-tranche"); changer(id) { $0.tranche = nil } }
+    }
+
+    func poserCouverture(_ id: UUID, _ i: UIImage?) {
+        guard let l = livre(id) else { return }
+        if let i { garder(l, image: i) } else { effacer(id); changer(id) { $0.teinteAuto = nil } }
     }
 
     func possede(_ isbn: String, _ titre: String, _ auteur: String) -> Livre? {
@@ -707,6 +751,17 @@ enum Demo {
             UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 40, width: t.width, height: 90)); c.fill(CGRect(x: 0, y: 380, width: t.width, height: 8))
             c.cgContext.translateBy(x: t.width / 2 - 16, y: 370); c.cgContext.rotate(by: -.pi / 2)
             (l.titre as NSString).draw(at: .zero, withAttributes: [.font: UIFont.boldSystemFont(ofSize: 26), .foregroundColor: UIColor.black])
+        }
+    }
+    /// Une photo de couverture prise de travers.
+    static var photoCouverture: UIImage {
+        let t = CGSize(width: 1200, height: 1600), f = UIGraphicsImageRendererFormat(); f.scale = 1
+        return UIGraphicsImageRenderer(size: t, format: f).image { c in
+            UIColor(white: 0.84, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: t))
+            c.cgContext.translateBy(x: 600, y: 800); c.cgContext.rotate(by: -0.09)
+            UIColor(red: 0.12, green: 0.25, blue: 0.5, alpha: 1).setFill(); c.fill(CGRect(x: -400, y: -600, width: 800, height: 1200))
+            UIColor(red: 0.95, green: 0.75, blue: 0.3, alpha: 1).setFill(); c.cgContext.fillEllipse(in: CGRect(x: -180, y: 20, width: 360, height: 360))
+            ("LE GRAND\nMEAULNES" as NSString).draw(at: CGPoint(x: -320, y: -500), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 110), .foregroundColor: UIColor.white])
         }
     }
     /// Une photo de tranche prise de travers sur une table.
