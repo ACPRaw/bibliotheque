@@ -12,13 +12,22 @@ struct Piece: Equatable {
     }
     var elements: [Element]
     var livres: [UUID: Livre]
+    /// Où deux meubles accrochés se touchent.
+    var joints: [CGRect]
     var tout: CGRect { elements.map(\.cadre).reduce(CGRect.null) { $0.union($1) } }
 
     @MainActor init(_ store: Store, brouillon: Meuble?) {
         let parId = store.parId
         livres = parId
-        elements = store.meubles.map { m in
-            let m = brouillon?.id == m.id ? brouillon! : m, e = store.etages(m.id), c = store.cadre(m, parId)
+        var t = store.meubles
+        if let b = brouillon, let i = t.firstIndex(where: { $0.id == b.id }) { t[i] = b; t = store.assembler(t, ancre: b.id, parId) }
+        let cadres = Dictionary(t.map { ($0.id, store.cadre($0, parId)) }, uniquingKeysWith: { a, _ in a })
+        joints = store.liens.compactMap { k in
+            guard let a = cadres[k.a], let b = cadres[k.b] else { return nil }
+            let y = max(a.minY, b.minY); return CGRect(x: a.maxX, y: y, width: 0, height: min(a.maxY, b.maxY) - y)
+        }
+        elements = t.map { m in
+            let e = store.etages(m.id), c = store.cadre(m, parId)
             let r = e.enumerated().map { i, p -> [CGRect] in
                 var x = c.minX + Meuble.cote + Meuble.marge
                 let sol = c.minY + Meuble.haut + Double(i + 1) * Meuble.etage - Meuble.planche
@@ -43,7 +52,7 @@ struct Piece: Equatable {
     struct Cible: Equatable { var planche: UUID, rang: Int, trait: CGRect }
     /// Où un livre lâché ici irait se ranger.
     func cible(_ p: CGPoint) -> Cible? {
-        guard let e = elements.first(where: { $0.cadre.insetBy(dx: -24, dy: -40).contains(p) }), !e.etages.isEmpty else { return nil }
+        guard let e = elements.first(where: { $0.cadre.contains(p) }) ?? elements.first(where: { $0.cadre.insetBy(dx: -24, dy: -40).contains(p) }), !e.etages.isEmpty else { return nil }
         let i = min(max(Int((p.y - e.cadre.minY - Meuble.haut) / Meuble.etage), 0), e.etages.count - 1), r = e.livres[i]
         let k = r.firstIndex { $0.midX > p.x } ?? r.count
         let x = k < r.count ? r[k].minX - Meuble.joint / 2 : (r.last.map { $0.maxX + Meuble.joint / 2 } ?? e.cadre.minX + Meuble.cote + Meuble.marge)
@@ -86,13 +95,32 @@ private struct Monde: View, Equatable {
                     }
                 }
             }
+            ForEach(Array(piece.joints.enumerated()), id: \.offset) { _, j in
+                ForEach([0.14, 0.82], id: \.self) { f in Ferrure().offset(x: j.minX - o.x - 21, y: j.minY - o.y + j.height * f) }
+            }
         }
         .frame(width: max(1, piece.tout.width), height: max(1, piece.tout.height), alignment: .topLeading)
     }
 
     private func meuble(_ e: Piece.Element) -> some View {
         let c = e.meuble.couleur, w = e.cadre.width, h = e.cadre.height, clair = Teintes.claire([16, 8, 0].map { Double(c >> $0 & 255) / 255 })
+        let pont = e.meuble.pont != nil
         return Canvas { g, _ in
+            if pont {
+                // Une planche seule, tenue à chaque bout par une équerre.
+                for i in 0..<e.etages.count {
+                    let y = Meuble.haut + Double(i + 1) * Meuble.etage - Meuble.planche
+                    g.fill(Path(CGRect(x: 0, y: y, width: w, height: Meuble.planche)), with: .color(teinte(c)))
+                    g.fill(Path(CGRect(x: 0, y: y, width: w, height: 2)), with: .color(teinte(c, 0.35)))
+                    g.fill(Path(CGRect(x: 0, y: y + Meuble.planche - 2, width: w, height: 2)), with: .color(.black.opacity(0.18)))
+                    for (x, s) in [(0.0, 1.0), (w, -1.0)] {
+                        let haut = y - 34
+                        g.fill(Path(CGRect(x: min(x, x + 5 * s), y: haut, width: 5, height: 34)), with: .color(Ferrure.acier))
+                        g.fill(Path(CGRect(x: min(x, x + 34 * s), y: y - 4, width: 34, height: 4)), with: .color(Ferrure.acier))
+                    }
+                }
+                return
+            }
             g.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(teinte(c, -0.1)))
             for i in 0..<e.etages.count {
                 let y = Meuble.haut + Double(i) * Meuble.etage
@@ -107,8 +135,19 @@ private struct Monde: View, Equatable {
             g.fill(Path(CGRect(x: 0, y: 0, width: w, height: Meuble.haut)), with: .color(teinte(c, 0.14)))
             g.fill(Path(CGRect(x: 0, y: Meuble.haut - 1.5, width: w, height: 1.5)), with: .color(.black.opacity(0.14)))
         }
-        .frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: 4)).shadow(color: Color.encre.opacity(0.22), radius: 12, y: 9)
-        .accessibilityElement().accessibilityLabel("\(e.meuble.nom), \(e.etages.count) étagères").accessibilityIdentifier("meuble")
+        .frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: pont ? 0 : 4)).shadow(color: Color.encre.opacity(0.22), radius: 12, y: 9)
+        .accessibilityElement().accessibilityLabel(pont ? "\(e.meuble.nom), entre deux meubles" : "\(e.meuble.nom), \(e.etages.count) étagères").accessibilityIdentifier(pont ? "pont" : "meuble")
+    }
+}
+
+/// Le connecteur en métal entre deux meubles accrochés.
+private struct Ferrure: View {
+    static let acier = Color(hex: 0x6B7780)
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4).fill(Self.acier).frame(width: 42, height: 16)
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.black.opacity(0.25), lineWidth: 1))
+            .overlay(HStack(spacing: 16) { ForEach(0..<2, id: \.self) { _ in Circle().fill(Color(hex: 0xD5DBDF)).frame(width: 8, height: 8).overlay(Rectangle().fill(Self.acier).frame(width: 6, height: 1.4).rotationEffect(.degrees(35))) } })
+            .shadow(color: .black.opacity(0.3), radius: 2, y: 1).accessibilityElement().accessibilityLabel("Connecteur").accessibilityIdentifier("ferrure")
     }
 }
 
@@ -151,6 +190,7 @@ struct Bibliotheque: View {
     @State private var photo: UUID?
     @State private var scan = false
     @State private var remplir: Meuble?
+    @State private var relier: Meuble?
     @State private var corrige: Inconnue?
     @State private var menu: Inconnue?
     @State private var renommer = false
@@ -188,6 +228,7 @@ struct Bibliotheque: View {
         .onChange(of: store.localiser, initial: true) { _, l in if l != nil { texte = ""; choisi = nil; auto = true; ajuster() } }
         .fullScreenCover(isPresented: $scan) { ScanEtagere(meuble: choisi) { m in choisi = nil; _ = m; auto = true } }
         .sheet(item: $remplir) { m in Remplir(meuble: m) }
+        .sheet(item: $relier) { m in Relier(meuble: m) { p in auto = true; if let p { choisi = p } } }
         .sheet(item: $corrige) { q in
             ChoixLivre(image: morceau(q), texte: q.place.texte) { c in
                 var id: UUID
@@ -213,8 +254,8 @@ struct Bibliotheque: View {
             Button("Enregistrer") { let n = nom.trimmingCharacters(in: .whitespaces); if !n.isEmpty, let c = choisi { store.changerMeuble(c) { $0.nom = n } } }
             Button("Annuler", role: .cancel) {}
         }
-        .confirmationDialog("Supprimer ce meuble ?", isPresented: $supprimer, titleVisibility: .visible) {
-            Button("Supprimer le meuble", role: .destructive) { if let c = choisi { choisi = nil; store.supprimerMeuble(c); auto = true; ajuster() } }
+        .confirmationDialog(store.meubles.first { $0.id == choisi }?.pont == nil ? "Supprimer ce meuble ?" : "Supprimer cette planche ?", isPresented: $supprimer, titleVisibility: .visible) {
+            Button("Supprimer", role: .destructive) { if let c = choisi { choisi = nil; store.supprimerMeuble(c); auto = true; ajuster() } }
             Button("Annuler", role: .cancel) {}
         } message: { Text("Ses livres restent dans ta bibliothèque et redeviennent « à ranger ».") }
     }
@@ -300,7 +341,7 @@ struct Bibliotheque: View {
                     .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
                 Surface { gerer($0, piece) }.accessibilityHidden(true)
                 ForEach(cadresTrouves(piece, t)) { c in Halo(r: aEcran(c.r)) }
-                if let e = piece.elements.first(where: { $0.id == choisi }) { poignees(e) }
+                if let e = piece.elements.first(where: { $0.id == choisi }) { poignees(e); if action == .rien { maillons(e, piece) } }
                 if bouge, let c = piece.cible(monde(pointe)) {
                     let r = aEcran(c.trait)
                     Capsule().fill(Color(hex: 0xFF8A00)).frame(width: 5, height: max(20, r.height)).offset(x: r.minX - 2.5, y: r.minY).allowsHitTesting(false)
@@ -365,6 +406,24 @@ struct Bibliotheque: View {
     }
     private func allonger(_ e: Piece.Element, _ d: AccessibilityAdjustmentDirection) { store.changerMeuble(e.id) { $0.largeur = max(140, e.cadre.width + (d == .increment ? 40 : -40)) } }
 
+    /// Entre le meuble choisi et un voisin tout proche : accrocher ou décrocher d'un toucher.
+    private func maillons(_ e: Piece.Element, _ piece: Piece) -> some View {
+        let v = e.meuble.pont != nil ? [] : piece.elements.filter { q in
+            guard q.id != e.id, q.meuble.pont == nil, min(q.cadre.maxY, e.cadre.maxY) - max(q.cadre.minY, e.cadre.minY) > 60 else { return false }
+            return abs(q.cadre.minX - e.cadre.maxX) < 40 || abs(e.cadre.minX - q.cadre.maxX) < 40
+        }
+        return ForEach(v) { q in
+            let lie = store.accroches(e.id, q.id), a = e.cadre.midX < q.cadre.midX ? (e, q) : (q, e)
+            let p = aEcran(CGRect(x: (a.0.cadre.maxX + a.1.cadre.minX) / 2, y: min(e.cadre.maxY, q.cadre.maxY), width: 0, height: 0))
+            Button { withAnimation(calme ? nil : .snappy) { if lie { store.decrocher(e.id, q.id) } else { store.relier(e.id, q.id, planche: false) } } } label: {
+                Image(systemName: "link").font(.system(size: 17, weight: .bold)).foregroundStyle(lie ? .white : Color.encre).frame(width: 44, height: 44)
+                    .background(lie ? Color(hex: 0xB4583C) : Color.carte, in: Circle()).shadow(color: Color.encre.opacity(0.3), radius: 5, y: 2)
+            }
+            .buttonStyle(.plain).accessibilityLabel(lie ? "Décrocher de \(q.meuble.nom)" : "Accrocher à \(q.meuble.nom)").accessibilityIdentifier("maillon")
+            .position(x: p.minX, y: min(p.minY - 4, ecran.height - 26))
+        }
+    }
+
     // MARK: Gestes
 
     /// Le livre tenu est dessiné au-dessus du doigt : c'est son milieu qui vise l'étagère.
@@ -420,7 +479,14 @@ struct Bibliotheque: View {
         case .gauche(let d):
             let droite = m.x + max(m.largeur, mini), x = min(p.x - d / s, droite - mini)
             brouillon?.x = x; brouillon?.largeur = droite - x
-        case .meuble(let d): brouillon?.x = p.x - d.width / s; brouillon?.bas = p.y - d.height / s
+        case .meuble(let d):
+            if let q = m.pont {
+                // Une planche ne glisse que de haut en bas, et s'aligne sur les étagères des meubles.
+                let l = store.parId, h = store.meubles.filter { $0.id == q.a || $0.id == q.b }.map { store.cadre($0, l).height }.max() ?? 0
+                var n = min(max(m.sol - (p.y - d.height / s), 0), max(0, h - 30)); let cran = (n / Meuble.etage).rounded() * Meuble.etage
+                if abs(n - cran) < 26 { n = cran }
+                brouillon?.pont?.hauteur = n; brouillon?.bas = m.sol - n
+            } else { brouillon?.x = p.x - d.width / s; brouillon?.bas = p.y - d.height / s }
         case .haut:
             let n = min(max(Int(((m.bas - p.y - Meuble.haut - Meuble.socle) / Meuble.etage).rounded()), 1), 12), e = store.etages(c).count
             if n > e { withAnimation(calme ? nil : .snappy) { store.ajouterEtage(c) } } else if n < e { withAnimation(calme ? nil : .snappy) { _ = store.retirerEtage(c) } }
@@ -431,7 +497,7 @@ struct Bibliotheque: View {
     private func finir() {
         if let b = brouillon, let c = choisi {
             withAnimation(calme ? nil : .snappy) {
-                if case .meuble = action { store.deposer(c, x: b.x, bas: b.bas) } else { store.changerMeuble(c) { $0.x = b.x; $0.largeur = b.largeur } }
+                if case .meuble = action, b.pont == nil { store.deposer(c, x: b.x, bas: b.bas) } else { store.changerMeuble(c) { $0.x = b.x; $0.largeur = b.largeur; $0.bas = b.bas; $0.pont = b.pont } }
                 brouillon = nil
             }
         }
@@ -460,7 +526,7 @@ struct Bibliotheque: View {
             if s < 0.3 { withAnimation(calme ? nil : .snappy) { zoomer(0.75 / s, p) }; return }
             let e = piece.elements[a]; toucher(Inconnue(place: e.etages[b].places[c], planche: e.etages[b].id)); return
         }
-        let m = piece.elements.first { $0.cadre.insetBy(dx: -8, dy: -8).contains(w) }?.id
+        let m = (piece.elements.first { $0.cadre.contains(w) } ?? piece.elements.first { $0.cadre.insetBy(dx: -8, dy: -8).contains(w) })?.id
         withAnimation(calme ? nil : .snappy) { choisi = m == choisi ? nil : m; if m != nil { texte = ""; store.localiser = nil } }
     }
     private func toucher(_ q: Inconnue) { if let l = q.place.livre.flatMap(store.livre) { ouvrir(l) } else { corrige = q } }
@@ -518,7 +584,7 @@ struct Bibliotheque: View {
                 Button { nom = e.meuble.nom; renommer = true } label: { HStack(spacing: 7) { Text(e.meuble.nom).font(.dm(.headline, .semibold)).lineLimit(1); Image(systemName: "pencil").foregroundStyle(Color.sapin) }.frame(minHeight: 40) }.accessibilityIdentifier("nom-meuble")
                 Text("\(n) livre\(n > 1 ? "s" : "")").font(.dm(.subheadline)).foregroundStyle(Color.gris)
                 Spacer()
-                Button { supprimer = true } label: { Image(systemName: "trash").foregroundStyle(Color(hex: 0xA0452B)).frame(width: 44, height: 40) }.accessibilityLabel("Supprimer le meuble")
+                Button { supprimer = true } label: { Image(systemName: "trash").foregroundStyle(Color(hex: 0xA0452B)).frame(width: 44, height: 40) }.accessibilityLabel(e.meuble.pont == nil ? "Supprimer le meuble" : "Supprimer la planche")
                 Button { withAnimation(calme ? nil : .snappy) { choisi = nil; ajuster() } } label: { Text("OK").font(.dm(.headline, .semibold)).foregroundStyle(.white).padding(.horizontal, 18).frame(height: 40).background(Color.sapin, in: Capsule()) }.accessibilityIdentifier("meuble-ok")
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -540,8 +606,9 @@ struct Bibliotheque: View {
                 outil("Étagère", "minus", actif: e.etages.count > 1 && e.etages.first?.places.isEmpty == true) { store.retirerEtage(e.id) }
                 outil("Remplir", "books.vertical") { remplir = e.meuble }
                 outil("Photo", "camera") { scan = true }
+                if e.meuble.pont == nil { outil("Relier", "link", actif: store.meubles.filter { $0.pont == nil }.count > 1) { relier = e.meuble } }
             }
-            Text("Tire sur les bords pour l'allonger, sur le haut pour ajouter des étagères, au milieu pour le déplacer.").font(.dm(.caption)).foregroundStyle(Color.gris)
+            Text(e.meuble.pont == nil ? "Tire sur les bords pour l'allonger, sur le haut pour ajouter des étagères, au milieu pour le déplacer." : "Glisse la planche vers le haut ou le bas. Tire sur les bords pour écarter les deux meubles.").font(.dm(.caption)).foregroundStyle(Color.gris)
         }
         .buttonStyle(.plain).foregroundStyle(Color.encre).padding(.horizontal, 16).padding(.vertical, 10).background(Color.carte)
     }
@@ -609,6 +676,50 @@ private struct Remplir: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Ranger (\(coches.count))") { store.remplir(meuble.id, tous.map(\.id).filter(coches.contains)); fermer() }.disabled(coches.isEmpty).accessibilityIdentifier("ranger-choix") }
             }
         }
+    }
+}
+
+/// Accrocher un meuble à un autre, ou poser une planche entre les deux.
+private struct Relier: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var fermer
+    let meuble: Meuble
+    /// Reçoit la planche créée, s'il y en a une.
+    let fini: (UUID?) -> Void
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(store.meubles.filter { $0.id != meuble.id && $0.pont == nil }) { m in
+                    Section {
+                        if let p = store.pont(meuble.id, m.id) {
+                            ligne("Modifier la planche", "slider.horizontal.3", "\(p.nom) les relie déjà.") { fini(p.id) }
+                            ligne("Retirer la planche", "minus.circle", "Ses livres redeviennent « à ranger ».") { store.supprimerMeuble(p.id); fini(nil) }
+                        } else if store.accroches(meuble.id, m.id) {
+                            ligne("Décrocher", "link", "Ils se déplaceront à nouveau séparément.") { store.decrocher(meuble.id, m.id); fini(nil) }
+                            ligne("Poser une planche entre les deux", "rectangle.split.3x1", "Les meubles s'écartent pour lui faire de la place.") { fini(store.relier(meuble.id, m.id, planche: true)) }
+                        } else if store.ensemble(meuble.id).contains(m.id) {
+                            Text("Déjà relié, par un autre meuble.").foregroundStyle(Color.gris)
+                        } else {
+                            ligne("Accrocher", "link", "Bord à bord, ils se déplacent d'un seul bloc.") { store.relier(meuble.id, m.id, planche: false); fini(nil) }
+                            ligne("Poser une planche entre les deux", "rectangle.split.3x1", "Une étagère de plus, tenue par les deux meubles.") { fini(store.relier(meuble.id, m.id, planche: true)) }
+                        }
+                    } header: { Text("Avec \(m.nom)").font(.dm(.headline, .semibold)).foregroundStyle(Color.sapin).textCase(nil) }
+                    .listRowBackground(Color.carte)
+                }
+            }
+            .foregroundStyle(Color.encre).scrollContentBackground(.hidden).background(Fond()).navigationTitle("Relier \(meuble.nom)").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fermer") { fermer() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+    private func ligne(_ t: String, _ i: String, _ d: String, _ f: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy) { f() }; fermer() } label: {
+            HStack(spacing: 14) {
+                Image(systemName: i).font(.system(size: 19, weight: .semibold)).foregroundStyle(Color.sapin).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) { Text(t).font(.dm(.body, .semibold)); Text(d).font(.dm(.subheadline)).foregroundStyle(Color.gris) }
+                Spacer(minLength: 0)
+            }.padding(.vertical, 4).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }
 

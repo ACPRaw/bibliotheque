@@ -85,13 +85,21 @@ struct Meuble: Identifiable, Codable, Hashable {
     var bas = 0.0
     var largeur = 400.0
     var couleur = Meuble.couleurs[0].1
+    /// Une planche posée entre deux meubles, à une certaine hauteur du sol.
+    struct Pont: Codable, Hashable { var a: UUID, b: UUID, hauteur: Double }
+    var pont: Pont?
+    var sol: Double { bas + (pont?.hauteur ?? 0) }
 
     static let couleurs: [(String, Int)] = [("Bois clair", 0xE2C9A4), ("Chêne", 0xC1935C), ("Noyer", 0x7A5236), ("Blanc", 0xF7F6F2), ("Noir", 0x2E2D2C), ("Sapin", 0x2F6B53), ("Bleu", 0x2F5573), ("Terre cuite", 0xB4583C)]
     static let etage = 206.0, planche = 12.0, cote = 12.0, haut = 12.0, socle = 12.0, marge = 6.0, joint = 2.0
     static func hauteur(_ etages: Int) -> Double { haut + Double(etages) * etage + socle }
 }
 
+/// Deux meubles accrochés : a à gauche, b à droite.
+struct Lien: Codable, Hashable { var a: UUID, b: UUID }
+
 struct Donnees: Codable {
+    var liens: [Lien]?
     var livres: [Livre] = []
     var planches: [Planche]?
     var meubles: [Meuble]?
@@ -213,7 +221,8 @@ final class Store: ObservableObject {
         return nil
     }
     func ou(_ m: Meuble, _ etage: Int, _ i: Int) -> String {
-        (meubles.count > 1 ? "\(m.nom), étagère " : "Étagère ") + "\(etage + 1), \(i == 0 ? "1er" : "\(i + 1)e") livre"
+        if m.pont != nil, etages(m.id).count == 1 { return "\(m.nom), \(i == 0 ? "1er" : "\(i + 1)e") livre" }
+        return         (meubles.count > 1 ? "\(m.nom), étagère " : "Étagère ") + "\(etage + 1), \(i == 0 ? "1er" : "\(i + 1)e") livre"
     }
 
     private static var vraies: Bool { UserDefaults.standard.object(forKey: "vraiesTranches") as? Bool ?? true }
@@ -242,6 +251,7 @@ final class Store: ObservableObject {
     private func nouveau(_ etages: Int, _ largeur: Double = 400, ecran: CGSize = CGSize(width: 390, height: 520)) -> Meuble {
         var n = meubles.count + 1
         while meubles.contains(where: { $0.nom == "Meuble \(n)" }) { n += 1 }
+        while n > 1, !meubles.contains(where: { $0.nom == "Meuble \(n - 1)" }) { n -= 1 }
         var m = Meuble(nom: "Meuble \(n)", largeur: largeur)
         guard !meubles.isEmpty else { return m }
         let l = parId, tout = meubles.map { cadre($0, l) }.reduce(CGRect.null) { $0.union($1) }, h = Meuble.hauteur(etages)
@@ -265,38 +275,121 @@ final class Store: ObservableObject {
         f(&d.meubles![i]); pousser(id); enregistrer()
     }
 
-    /// Pose un meuble déplacé : aligné sur ses voisins s'il en est tout près, et jamais par-dessus.
+    // MARK: Meubles reliés
+
+    var liens: [Lien] { d.liens ?? [] }
+
+    /// Les voisinages imposés, de gauche à droite : meubles accrochés et planches entre deux meubles.
+    private var joints: [(UUID, UUID)] { liens.map { ($0.a, $0.b) } + meubles.flatMap { m in m.pont.map { [($0.a, m.id), (m.id, $0.b)] } ?? [] } }
+
+    /// Tous les meubles solidaires de celui-ci.
+    func ensemble(_ id: UUID) -> Set<UUID> {
+        let j = joints; var vus: Set<UUID> = [id], file = [id]
+        while let x = file.popLast() { for (a, b) in j { for (p, q) in [(a, b), (b, a)] where p == x && vus.insert(q).inserted { file.append(q) } } }
+        return vus
+    }
+    func accroches(_ a: UUID, _ b: UUID) -> Bool { liens.contains { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) } }
+    func pont(_ a: UUID, _ b: UUID) -> Meuble? { meubles.first { m in m.pont.map { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) } ?? false } }
+
+    /// Replace les meubles solidaires bord à bord, sans bouger celui qui sert d'ancre.
+    func assembler(_ t: [Meuble], ancre: UUID, _ l: [UUID: Livre]) -> [Meuble] {
+        var t = t, vus: Set<UUID> = [ancre], file = [ancre]; let j = joints
+        guard !j.isEmpty else { return t }
+        let rang = Dictionary(t.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        while let x = file.popLast(), let i = rang[x] {
+            let c = cadre(t[i], l)
+            for (a, b) in j {
+                let autre = a == x ? b : b == x ? a : nil
+                guard let autre, let k = rang[autre], vus.insert(autre).inserted else { continue }
+                t[k].x = a == x ? c.maxX : c.minX - cadre(t[k], l).width
+                t[k].bas = t[i].sol - (t[k].pont?.hauteur ?? 0)
+                file.append(autre)
+            }
+        }
+        return t
+    }
+
+    /// Accroche deux meubles bord à bord, ou pose une planche entre eux. L'autre meuble vient se placer tout seul.
+    @discardableResult
+    func relier(_ x: UUID, _ y: UUID, planche: Bool) -> UUID? {
+        let l = parId; var a = x, b = y
+        if let k = liens.first(where: { ($0.a == x && $0.b == y) || ($0.a == y && $0.b == x) }) {
+            (a, b) = (k.a, k.b); d.liens = liens.filter { $0 != k }
+        } else {
+            let g = ensemble(x), h = ensemble(y); guard !g.contains(y) else { return nil }
+            func bouts(_ e: Set<UUID>) -> [Meuble] { meubles.filter { e.contains($0.id) && $0.pont == nil }.sorted { $0.x < $1.x } }
+            let p = bouts(g), q = bouts(h); guard !p.isEmpty, !q.isEmpty else { return nil }
+            func milieu(_ m: [Meuble]) -> Double { m.map { cadre($0, l) }.reduce(CGRect.null) { $0.union($1) }.midX }
+            (a, b) = milieu(p) <= milieu(q) ? (p.last!.id, q.first!.id) : (q.last!.id, p.first!.id)
+        }
+        var cree: UUID?
+        if planche {
+            var n = 1; while meubles.contains(where: { $0.nom == "Planche \(n)" }) { n += 1 }
+            let k = max(1, min(etages(a).count, etages(b).count) / 2)
+            var m = Meuble(nom: "Planche \(n)", largeur: 260)
+            m.couleur = meubles.first { $0.id == x }?.couleur ?? m.couleur
+            m.pont = .init(a: a, b: b, hauteur: Double(min(etages(a).count, etages(b).count) > 1 ? k : 0) * Meuble.etage)
+            d.meubles = meubles + [m]; d.planches = planches + [Planche(meuble: m.id)]; cree = m.id
+        } else { d.liens = liens + [Lien(a: a, b: b)] }
+        pousser(x); enregistrer()
+        return cree
+    }
+
+    func decrocher(_ x: UUID, _ y: UUID) {
+        d.liens = liens.filter { !(($0.a == x && $0.b == y) || ($0.a == y && $0.b == x)) }
+        // Un petit jour montre que les meubles sont séparés.
+        let e = ensemble(x)
+        if let a = meubles.first(where: { $0.id == x }), let b = meubles.first(where: { $0.id == y }), !e.contains(y) {
+            let dx = a.x < b.x ? 14.0 : -14.0, f = ensemble(y)
+            for i in meubles.indices where f.contains(meubles[i].id) { d.meubles![i].x += dx }
+        }
+        pousser(x); enregistrer()
+    }
+
+    /// L'encombrement de chaque ensemble de meubles.
+    private func bloc(_ ids: Set<UUID>, _ l: [UUID: Livre]) -> CGRect { meubles.filter { ids.contains($0.id) }.map { cadre($0, l) }.reduce(CGRect.null) { $0.union($1) } }
+    private func autres(_ e: Set<UUID>) -> [Set<UUID>] {
+        var out: [Set<UUID>] = [], vus = e
+        for m in meubles where !vus.contains(m.id) { let g = ensemble(m.id); vus.formUnion(g); out.append(g) }
+        return out
+    }
+    private func decaler(_ e: Set<UUID>, _ dx: Double, _ dy: Double) { for i in meubles.indices where e.contains(meubles[i].id) { d.meubles![i].x += dx; d.meubles![i].bas += dy } }
+
+    /// Pose un meuble déplacé, avec ceux qui lui sont reliés : aligné sur ses voisins s'il en est tout près, et jamais par-dessus.
     func deposer(_ id: UUID, x: Double, bas: Double) {
-        guard let i = meubles.firstIndex(where: { $0.id == id }) else { return }
-        let l = parId; var c = cadre(meubles[i], l); let autres = meubles.filter { $0.id != id }.map { cadre($0, l) }
-        c.origin = CGPoint(x: x, y: bas - c.height)
-        for a in autres {
+        guard let m = meubles.first(where: { $0.id == id }) else { return }
+        let l = parId, e = ensemble(id)
+        d.meubles = assembler(meubles, ancre: id, l)
+        decaler(e, x - m.x, bas - m.bas)
+        let depart = bloc(e, l); var c = depart
+        let obstacles = autres(e).map { bloc($0, l) }
+        for a in obstacles {
             if abs(c.maxY - a.maxY) < 26 { c.origin.y = a.maxY - c.height }
             if abs(c.minX - a.maxX) < 30 { c.origin.x = a.maxX + 4 } else if abs(c.maxX - a.minX) < 30 { c.origin.x = a.minX - 4 - c.width } else if abs(c.minX - a.minX) < 20 { c.origin.x = a.minX }
         }
-        func libre(_ r: CGRect) -> Bool { !autres.contains { $0.insetBy(dx: 1, dy: 1).intersects(r) } }
+        func libre(_ r: CGRect) -> Bool { !obstacles.contains { $0.insetBy(dx: 1, dy: 1).intersects(r) } }
         if !libre(c) {
-            let essais = autres.flatMap { a in [CGPoint(x: a.maxX + 4, y: c.minY), CGPoint(x: a.minX - 4 - c.width, y: c.minY), CGPoint(x: a.maxX + 4, y: a.maxY - c.height), CGPoint(x: a.minX - 4 - c.width, y: a.maxY - c.height),
-                                                CGPoint(x: c.minX, y: a.maxY + 30), CGPoint(x: c.minX, y: a.minY - 30 - c.height)] }
+            let essais = obstacles.flatMap { a in [CGPoint(x: a.maxX + 4, y: c.minY), CGPoint(x: a.minX - 4 - c.width, y: c.minY), CGPoint(x: a.maxX + 4, y: a.maxY - c.height), CGPoint(x: a.minX - 4 - c.width, y: a.maxY - c.height),
+                                                   CGPoint(x: c.minX, y: a.maxY + 30), CGPoint(x: c.minX, y: a.minY - 30 - c.height)] }
             if let p = essais.filter({ libre(CGRect(origin: $0, size: c.size)) }).min(by: { hypot($0.x - c.minX, $0.y - c.minY) < hypot($1.x - c.minX, $1.y - c.minY) }) { c.origin = p }
         }
-        d.meubles![i].x = c.minX; d.meubles![i].bas = c.maxY
+        decaler(e, c.minX - depart.minX, c.minY - depart.minY)
         pousser(id); enregistrer()
     }
 
-    /// Écarte les voisins quand un meuble grandit.
+    /// Remet les meubles reliés bord à bord, puis écarte les autres s'ils gênent.
     private func pousser(_ id: UUID) {
-        let l = parId; var file = [id], tours = 0
-        while let a = file.popLast(), tours < 200 {
+        let l = parId, fixe = ensemble(id); var file = [fixe], tours = 0
+        d.meubles = assembler(meubles, ancre: id, l)
+        while let e = file.popLast(), tours < 200 {
             tours += 1
-            guard let m = meubles.first(where: { $0.id == a }) else { continue }
-            let c = cadre(m, l)
-            for i in meubles.indices where meubles[i].id != a && meubles[i].id != id {
-                let o = cadre(meubles[i], l), q = c.intersection(o)
+            let c = bloc(e, l)
+            for g in autres(e) where g != fixe {
+                let o = bloc(g, l), q = c.intersection(o)
                 guard !q.isNull, q.width > 1, q.height > 1 else { continue }
-                if q.width <= q.height { d.meubles![i].x = o.midX >= c.midX ? c.maxX + 4 : c.minX - 4 - o.width }
-                else { d.meubles![i].bas = o.midY <= c.midY ? c.minY - 30 : c.maxY + 30 + o.height }
-                file.append(meubles[i].id)
+                if q.width <= q.height { decaler(g, o.midX >= c.midX ? c.maxX + 4 - o.minX : c.minX - 4 - o.maxX, 0) }
+                else { decaler(g, 0, o.midY <= c.midY ? c.minY - 30 - o.maxY : c.maxY + 30 - o.minY) }
+                file.append(g)
             }
         }
     }
@@ -316,7 +409,11 @@ final class Store: ObservableObject {
 
     func supprimerMeuble(_ id: UUID) {
         d.planches = planches.filter { $0.meuble != id }
-        d.meubles = meubles.filter { $0.id != id }
+        // Une planche ne tient pas sans ses deux meubles.
+        let ponts = Set(meubles.filter { $0.pont?.a == id || $0.pont?.b == id }.map(\.id))
+        d.planches = planches.filter { !($0.meuble.map(ponts.contains) ?? false) }
+        d.meubles = meubles.filter { $0.id != id && !ponts.contains($0.id) }
+        d.liens = liens.filter { $0.a != id && $0.b != id }
         menage(); enregistrer()
     }
 
@@ -527,7 +624,11 @@ final class Store: ObservableObject {
             p.places.removeAll { $0.livre.map(poses.contains) ?? $0.cadre.isEmpty }
             d.planches = planches + [p]
         }
-        for m in s.donnees.meubles ?? [] where !meubles.contains(where: { $0.id == m.id }) { d.meubles = meubles + [m]; deposer(m.id, x: m.x, bas: m.bas) }
+        let venus = (s.donnees.meubles ?? []).filter { m in !meubles.contains { $0.id == m.id } }
+        d.meubles = meubles + venus
+        d.liens = liens + (s.donnees.liens ?? []).filter { k in !liens.contains(k) && venus.contains { $0.id == k.a || $0.id == k.b } && meubles.contains { $0.id == k.a } && meubles.contains { $0.id == k.b } }
+        for i in meubles.indices { if let p = meubles[i].pont, ![p.a, p.b].allSatisfy({ x in meubles.contains { $0.id == x } }) { d.meubles![i].pont = nil } }
+        for m in venus { if let x = meubles.first(where: { $0.id == m.id }) { deposer(x.id, x: x.x, bas: x.bas) } }
         rattacher()
         enregistrer()
         return n
@@ -569,6 +670,7 @@ enum Demo {
         let l = s.d.livres.map(\.id), e = CGSize(width: 390, height: 520)
         let a = s.ajouterMeuble(etages: 2, ecran: e); s.remplir(a, Array(l.prefix(12)))
         let b = s.ajouterMeuble(etages: 3, ecran: e); s.changerMeuble(b) { $0.couleur = Meuble.couleurs[2].1; $0.largeur = 260 }; s.remplir(b, Array(l[12..<17]))
+        if ProcessInfo.processInfo.arguments.contains("-relies"), let p = s.relier(a, b, planche: true) { s.remplir(p, Array(l[17..<20])) }
     }
     /// Une bibliothèque de deux planches, titres dans les deux sens de lecture.
     static let etagere: [[(String, String)]] = [

@@ -113,6 +113,26 @@ final class UITests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "place").count, 6)
     }
 
+    func testLiens() {
+        lancer("-demo", "-meubles")
+        app.tabBars.buttons["Étagères"].tap(); app.buttons["Bibliothèque"].firstMatch.tap(); sleep(2)
+        func m(_ k: Int) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'meuble' AND label BEGINSWITH %@", "Meuble \(k)")).firstMatch }
+        milieu(m(2), 0.5, 0.8).tap(); sleep(1); shot("90-choisi"); XCTAssert(id("maillon").waitForExistence(timeout: 5)); id("maillon").tap(); sleep(1); shot("91-accroche")
+        continueAfterFailure = true
+        XCTAssert(id("ferrure").exists); XCTAssertEqual(m(1).frame.maxX, m(2).frame.minX, accuracy: 2)
+        // Déplacer l'un emporte l'autre.
+        let avant = m(1).frame.minX - m(2).frame.minX
+        glisser(milieu(m(2), 0.5, 0.8), milieu(m(2), 0.5, 0.8).withOffset(CGVector(dx: -60, dy: -50))); sleep(1)
+        XCTAssertEqual(m(1).frame.minX - m(2).frame.minX, avant, accuracy: 3)
+        // La planche.
+        app.buttons["Relier"].tap(); sleep(1); shot("92-relier"); app.buttons.matching(NSPredicate(format: "label CONTAINS 'Poser une planche'")).firstMatch.tap(); sleep(2); shot("93-planche")
+        XCTAssert(id("pont").exists); XCTAssertGreaterThan(m(2).frame.minX - m(1).frame.maxX, 20)
+        let y = id("pont").frame.midY; glisser(milieu(id("pont"), 0.5, 0.5), milieu(id("pont"), 0.5, 0.5).withOffset(CGVector(dx: 0, dy: -id("pont").frame.height * 0.9))); shot("94-plus-haut")
+        XCTAssertLessThan(id("pont").frame.midY, y - 15)
+        app.buttons["Remplir"].tap(); XCTAssert(id("tout-cocher").waitForExistence(timeout: 5)); id("tout-cocher").tap(); id("ranger-choix").tap(); sleep(2); id("meuble-ok").tap(); sleep(1); shot("95-garnie")
+        id("ou").tap(); id("ou").typeText("dracula\n"); sleep(1); shot("96-clignote"); XCTAssert(id("resultat").label.contains("Planche 1"), id("resultat").label)
+    }
+
     func testMarquePage() {
         lancer("-demo", "-meubles")
         XCTAssert(id("marque-page").waitForExistence(timeout: 10)); id("marque-page").tap()

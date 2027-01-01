@@ -87,6 +87,28 @@ final class Tests: XCTestCase {
         s.supprimerMeuble(a); s.supprimerMeuble(b); XCTAssertEqual(s.aRanger.filter { $0.titre.hasPrefix("M") }.count, 8)
         _ = try s.importer(u); XCTAssertEqual(s.etages(b)[1].places.map(\.livre), noms); XCTAssertEqual(Store().etages(a).flatMap(\.places).count, 5)
     }
+    @MainActor func testLiens() throws {
+        let s = Store(), e = CGSize(width: 390, height: 520)
+        let livres = (0..<10).map { Livre(titre: "L\($0)", pages: 600) }; livres.forEach { s.garder($0) }
+        let a = s.ajouterMeuble(etages: 3, ecran: e), b = s.ajouterMeuble(etages: 2, ecran: e), c = s.ajouterMeuble(etages: 4, ecran: e)
+        defer { for x in [a, b, c] { s.supprimerMeuble(x) }; livres.forEach { s.supprimer($0.id) } }
+        func m(_ i: UUID) -> CGRect { s.cadre(s.meubles.first { $0.id == i }!) }
+        func bord(_ x: UUID, _ y: UUID, _ g: Double = 0) { let (p, q) = m(x).minX < m(y).minX ? (m(x), m(y)) : (m(y), m(x)); XCTAssertEqual(q.minX - p.maxX, g, accuracy: 0.5); XCTAssertEqual(p.maxY, q.maxY, accuracy: 0.5) }
+        s.relier(a, b, planche: false); bord(a, b); XCTAssertEqual(s.ensemble(a), [a, b]); XCTAssertFalse(m(c).insetBy(dx: 1, dy: 1).intersects(m(a).union(m(b))))
+        // Ils bougent et s'allongent ensemble.
+        s.changerMeuble(a) { $0.largeur = 900 }; bord(a, b)
+        let x0 = m(b).minX; s.deposer(a, x: m(a).minX - 3000, bas: m(a).maxY - 4000); bord(a, b); XCTAssertEqual(m(b).minX, x0 - 3000, accuracy: 60)
+        // Une planche entre b et c : pleine, elle écarte les meubles.
+        let p = try XCTUnwrap(s.relier(b, c, planche: true)); XCTAssertEqual(s.ensemble(a), [a, b, c, p]); XCTAssertNotNil(s.pont(c, b) ?? s.pont(a, c))
+        let pl = s.etages(p)[0].id; for l in livres { s.poser(l.id, place: nil, sur: pl, 99) }
+        let k = s.meubles.first { $0.id == p }!.pont!; bord(k.a, k.b, m(p).width); XCTAssertGreaterThan(m(p).width, 400)
+        XCTAssertEqual(s.emplacement(livres[1].id), "Planche 1, 2e livre"); XCTAssertNil(s.relier(a, c, planche: false))
+        // Sauvegarde et reprise.
+        let u = try s.exporter(); for x in [a, b, c] { s.supprimerMeuble(x) }; XCTAssertTrue(s.liens.filter { [$0.a, $0.b].contains(a) }.isEmpty); XCTAssertFalse(s.meubles.contains { $0.id == p })
+        _ = try s.importer(u); XCTAssertEqual(s.ensemble(a), [a, b, c, p]); bord(a, b); bord(k.a, k.b, m(p).width)
+        s.supprimerMeuble(p); XCTAssertEqual(s.aRanger.filter { $0.titre.hasPrefix("L") && $0.pages == 600 }.count, 10)
+        s.decrocher(a, b); XCTAssertEqual(s.ensemble(a), [a])
+    }
     /// Un fichier de la 3.1 : étagères sans meuble.
     @MainActor func testReprise() throws {
         let p = #"{"livres":[{"id":"11111111-1111-4111-8111-111111111111","titre":"Ancien"}],"categories":[],"planches":[{"id":"22222222-2222-4222-8222-222222222222","nom":"Planche 1","photo":"33333333-3333-4333-8333-333333333333","zone":[0,0,1,1],"places":[{"id":"44444444-4444-4444-8444-444444444444","livre":"11111111-1111-4111-8111-111111111111","texte":"ANCIEN","cadre":[0.1,0.1,0.1,0.8]}]}]}"#
