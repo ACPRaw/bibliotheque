@@ -88,11 +88,11 @@ struct Dos: View {
                     .frame(width: 13, height: 19)
                     .background(Color.ruban, in: UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3))
                     .overlay(UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3).stroke(.white, lineWidth: 1))
-                    .frame(height: h, alignment: .top)
+                    .padding(.trailing, livre.deFace(faces) ? 7 : 0).frame(width: w, height: h, alignment: livre.deFace(faces) ? .topTrailing : .top)
             }
             if livre.page != nil, livre.statut == .enCours {
                 Image(systemName: "bookmark.fill").font(.system(size: 15)).foregroundStyle(Color(hex: 0xB4583C)).shadow(color: .white, radius: 0.8)
-                    .offset(y: -2).frame(height: h, alignment: .top)
+                    .offset(y: -2).padding(.trailing, livre.deFace(faces) ? 7 : 0).frame(width: w, height: h, alignment: livre.deFace(faces) ? .topTrailing : .top)
             }
         }
         .frame(width: w, height: h)
