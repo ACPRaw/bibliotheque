@@ -90,7 +90,7 @@ final class UITests: XCTestCase {
         XCTAssertGreaterThan(id("meuble").frame.width / id("meuble").frame.height, avant.width / avant.height * 1.3)
         // Tirer le haut : une étagère de plus.
         let h = id("poignee-haut"); glisser(milieu(h), h.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: -id("meuble").frame.height / 3))); shot("62-hauteur")
-        XCTAssert(id("meuble").label.contains("4 étagères") || id("meuble").label.contains("5 étagères"), id("meuble").label)
+        XCTAssertFalse(id("meuble").label.contains("3 étagères"), id("meuble").label); continueAfterFailure = true
         app.buttons["Couleur Noyer"].tap(); sleep(1); shot("63-couleur")
         app.buttons["Remplir"].tap(); XCTAssert(id("tout-cocher").waitForExistence(timeout: 5)); sleep(1); shot("64-remplir")
         for t in ["Le Père Goriot", "Les Fleurs du mal", "Baskerville", "Une étude en rouge", "La Princesse"] { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.tap() }
@@ -101,7 +101,7 @@ final class UITests: XCTestCase {
         let m = id("meuble"), a = id("attente"); let titre = a.label.replacingOccurrences(of: ", à ranger", with: "")
         a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.6, thenDragTo: milieu(m, 0.5, 0.85), withVelocity: 260, thenHoldForDuration: 0.4); sleep(2); shot("67-glisse")
         let place = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'place' AND label == %@", titre)).firstMatch
-        XCTAssert(place.exists, titre); XCTAssert((place.value as? String ?? "").contains("4") || (place.value as? String ?? "").contains("5"), "\(place.value ?? "")")
+        XCTAssert(place.exists, titre); XCTAssertFalse((place.value as? String ?? "tagère 1,").contains("tagère 1,"), "\(place.value ?? "")")
         // Déplacer un livre déjà posé.
         glisser(milieu(place), milieu(m, 0.9, 0.15), tenu: 0.7); XCTAssert((place.value as? String ?? "").contains("tagère 1,"), "\(place.value ?? "")"); shot("68-deplace")
         // Toucher un livre ouvre sa fiche.

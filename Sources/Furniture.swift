@@ -447,7 +447,7 @@ struct Bibliotheque: View {
             if action == .vue || action == .rien || (action == .livre && (!bouge || auto)) { continue }
             func pousse(_ v: Double, _ max: Double) -> Double { v < 40 ? 7 : v > max - 40 ? -7 : 0 }
             var dx = pousse(doigt.x, ecran.width), dy = pousse(doigt.y, ecran.height)
-            switch action { case .droite: dx = min(dx, 0); dy = 0; case .gauche: dx = max(dx, 0); dy = 0; case .haut: dx = 0; dy = max(dy, 0); default: break }
+            switch action { case .droite: dx = min(dx, 0); dy = 0; case .gauche: dx = max(dx, 0); dy = 0; case .haut: dx = 0; dy = max(dy, 0) * 0.4; default: break }
             if dx != 0 || dy != 0 { o.x += dx; o.y += dy; suivre() }
         }
     }
