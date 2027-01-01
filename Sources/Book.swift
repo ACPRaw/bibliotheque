@@ -33,6 +33,7 @@ struct FicheLivre: View {
                             ChoixCategorie(choix: .init(get: { l.categorie }, set: { c in store.changer(id) { $0.categorie = c } }))
                         }
                         .bloc()
+                        if l.statut != .lu { MarquePage(livre: l).bloc() }
                         Avis(livre: l)
                         if let ou = store.emplacement(id) {
                             Button { fermer(); store.localiser = id; store.onglet = 1 } label: {
@@ -94,6 +95,46 @@ struct FicheLivre: View {
             .frame(width: 32, height: 32).frame(width: 36, height: 40)
         }
         .buttonStyle(.plain).accessibilityLabel("Couleur \(nom)")
+    }
+}
+
+/// La page en cours, à toucher pour la changer.
+struct MarquePage: View {
+    @EnvironmentObject var store: Store
+    let livre: Livre
+    var compact = false
+    @State private var saisie = false
+    @State private var page = ""
+    @State private var pages = ""
+    private let couleur = Color(hex: 0xB4583C)
+    var body: some View {
+        Button { page = livre.page.map(String.init) ?? ""; pages = livre.pages > 0 ? String(livre.pages) : ""; saisie = true } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    Image(systemName: livre.page == nil ? "bookmark" : "bookmark.fill").foregroundStyle(couleur)
+                    Text(texte).font(.dm(compact ? .subheadline : .body, .semibold)).foregroundStyle(Color.encre).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    if !compact { Text(livre.page == nil ? "Poser" : "Changer").font(.dm(.body, .semibold)).foregroundStyle(Color.sapin) }
+                }
+                if let a = livre.avancement {
+                    Capsule().fill(Color.encre.opacity(0.12)).frame(height: 6)
+                        .overlay(alignment: .leading) { GeometryReader { g in Capsule().fill(couleur).frame(width: max(6, g.size.width * a)) } }
+                }
+            }
+            .frame(minHeight: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("marque-page").accessibilityLabel("Marque-page, \(texte)")
+        .alert("Où en es-tu ?", isPresented: $saisie) {
+            TextField("Page en cours", text: $page).keyboardType(.numberPad)
+            TextField("Nombre de pages du livre", text: $pages).keyboardType(.numberPad)
+            Button("Enregistrer") { withAnimation { store.marquer(livre.id, page: Int(page) ?? 0, pages: Int(pages)) } }
+            if livre.page != nil { Button("Enlever le marque-page", role: .destructive) { withAnimation { store.marquer(livre.id, page: 0) } } }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Page en cours, puis nombre total de pages.") }
+    }
+    private var texte: String {
+        guard let p = livre.page else { return compact ? "Poser un marque-page" : "Pas de marque-page" }
+        return livre.pages > 0 ? "Page \(p) sur \(livre.pages)" : "Page \(p)"
     }
 }
 

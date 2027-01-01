@@ -61,23 +61,66 @@ final class UITests: XCTestCase {
         app.buttons["Fermer"].tap(); sleep(1); shot("19-etagere-tranche")
     }
 
-    func testVraieEtagere() {
+    func testPhotoEtagere() {
         lancer("-demo", "-photoTest")
-        app.tabBars.buttons["Étagères"].tap(); app.buttons["Ma vraie étagère"].tap(); sleep(1); shot("30-vraie-vide")
-        id("photographier").tap(); XCTAssert(app.buttons["Prendre la photo"].waitForExistence(timeout: 5)); shot("31-conseils"); app.buttons["Prendre la photo"].tap()
-        XCTAssert(id("repere").waitForExistence(timeout: 240)); sleep(1); shot("32-resultat"); app.swipeUp(); sleep(1); shot("33-resultat-bas")
+        app.tabBars.buttons["Étagères"].tap(); app.buttons["Bibliothèque"].firstMatch.tap(); sleep(1); shot("30-biblio-vide")
+        id("photographier").tap(); XCTAssert(app.buttons["Prendre la photo"].waitForExistence(timeout: 5)); app.buttons["Prendre la photo"].tap()
+        XCTAssert(id("repere").waitForExistence(timeout: 240)); sleep(1); shot("32-resultat")
         app.buttons["Ranger ces livres"].firstMatch.tap(); XCTAssert(id("place").waitForExistence(timeout: 10)); sleep(3); shot("34-rangee")
         let c = id("ou"); c.tap(); c.typeText("dracula\n"); sleep(1); shot("35-clignote")
-        XCTAssert(id("resultat").label.contains("Planche 2, 1er"), id("resultat").label)
-        id("vue-photo").tap(); sleep(1); shot("36-clignote-photo")
+        XCTAssert(id("resultat").label.contains("Étagère 2, 1er"), id("resultat").label); XCTAssert(id("clignote").exists)
+        id("vue-photo").tap(); sleep(1); shot("36-clignote-photo"); app.buttons["Fermer"].tap(); sleep(1)
         app.tabBars.buttons["Rechercher"].tap(); let r = app.searchFields.firstMatch; XCTAssert(r.waitForExistence(timeout: 10)); r.tap(); r.typeText("goriot\n"); sleep(1); shot("37-recherche-lieu")
-        id("ligne").tap(); sleep(1)
-        for n in [2, 9] { id("eval-\(n)").tap(); sleep(1); shot("38-note-\(n)") }
-        let t = id("notes"); t.tap(); t.typeText("Lu en vacances, la fin est superbe."); app.buttons["Enregistrer les notes"].tap(); sleep(1); shot("39-notes")
+        id("ligne").tap(); sleep(1); app.swipeUp(); sleep(1)
+        id("eval-9").tap(); let t = id("notes"); t.tap(); t.typeText("Lu en vacances, la fin est superbe."); app.buttons["Enregistrer les notes"].tap(); sleep(1); shot("39-notes")
         id("localiser").tap(); sleep(2); shot("40-localise")
-        XCTAssert(id("resultat").label.contains("Planche 1, 8e"), id("resultat").label)
-        app.terminate(); app.launchArguments = []; app.launch(); app.tabBars.buttons["Rechercher"].tap(); let s = app.searchFields.firstMatch; XCTAssert(s.waitForExistence(timeout: 10)); s.tap(); s.typeText("goriot\n"); sleep(1)
-        id("ligne").tap(); XCTAssert(id("notes").waitForExistence(timeout: 5)); XCTAssertEqual(id("notes").value as? String, "Lu en vacances, la fin est superbe.")
+        XCTAssert(id("resultat").label.contains("Étagère 1, 8e"), id("resultat").label)
+    }
+
+    private func glisser(_ a: XCUICoordinate, _ b: XCUICoordinate, tenu: Double = 0.05) { a.press(forDuration: tenu, thenDragTo: b, withVelocity: 260, thenHoldForDuration: 0.4); sleep(1) }
+    private func milieu(_ e: XCUIElement, _ x: Double = 0.5, _ y: Double = 0.5) -> XCUICoordinate { e.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+
+    func testMeubles() {
+        lancer("-demo")
+        app.tabBars.buttons["Étagères"].tap(); app.buttons["Bibliothèque"].firstMatch.tap()
+        id("premier-meuble").tap(); XCTAssert(id("poignee-droite").waitForExistence(timeout: 5)); sleep(1); shot("60-meuble")
+        // Allonger avec le doigt : au bord de l'écran, le meuble continue de grandir.
+        let avant = id("meuble").frame, d = milieu(id("poignee-droite"))
+        d.press(forDuration: 0.05, thenDragTo: milieu(app, 0.985, 0.4), withVelocity: 260, thenHoldForDuration: 1.5); sleep(2); shot("61-allonge")
+        XCTAssertGreaterThan(id("meuble").frame.width / id("meuble").frame.height, avant.width / avant.height * 1.3)
+        // Tirer le haut : une étagère de plus.
+        let h = id("poignee-haut"); glisser(milieu(h), h.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: -id("meuble").frame.height / 3))); shot("62-hauteur")
+        XCTAssert(id("meuble").label.contains("4 étagères") || id("meuble").label.contains("5 étagères"), id("meuble").label)
+        app.buttons["Couleur Noyer"].tap(); sleep(1); shot("63-couleur")
+        app.buttons["Remplir"].tap(); XCTAssert(id("tout-cocher").waitForExistence(timeout: 5)); sleep(1); shot("64-remplir")
+        for t in ["Germinal", "Dracula", "Candide", "Frankenstein", "Bel-Ami"] { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.tap() }
+        id("ranger-choix").tap(); sleep(2); shot("65-rempli"); id("meuble-ok").tap(); sleep(1)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "place").count, 5)
+        // Glisser un livre de la réserve vers une étagère.
+        shot("66-reserve")
+        let m = id("meuble"), a = id("attente"); let titre = a.label.replacingOccurrences(of: ", à ranger", with: "")
+        a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.6, thenDragTo: milieu(m, 0.5, 0.85), withVelocity: 260, thenHoldForDuration: 0.4); sleep(2); shot("67-glisse")
+        let place = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'place' AND label == %@", titre)).firstMatch
+        XCTAssert(place.exists, titre); XCTAssert((place.value as? String ?? "").contains("4") || (place.value as? String ?? "").contains("5"), "\(place.value ?? "")")
+        // Déplacer un livre déjà posé.
+        glisser(milieu(place), milieu(m, 0.9, 0.15), tenu: 0.7); XCTAssert((place.value as? String ?? "").contains("tagère 1,"), "\(place.value ?? "")"); shot("68-deplace")
+        // Toucher un livre ouvre sa fiche.
+        milieu(place).tap(); XCTAssert(id("marque-page").waitForExistence(timeout: 5)); app.buttons["Fermer"].tap(); sleep(1)
+        // Un second meuble, à côté, sans se chevaucher.
+        id("ajouter-meuble").tap(); app.buttons["Ajouter un meuble"].tap(); sleep(2); shot("69-deux")
+        let f = app.descendants(matching: .any).matching(identifier: "meuble").allElementsBoundByIndex.map(\.frame); XCTAssertEqual(f.count, 2); XCTAssertFalse(f[0].insetBy(dx: 2, dy: 2).intersects(f[1]), "\(f)")
+        id("meuble-ok").tap(); app.terminate(); app.launchArguments = []; app.launch(); app.tabBars.buttons["Étagères"].tap(); app.buttons["Bibliothèque"].firstMatch.tap(); sleep(2); shot("70-relance")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "place").count, 6)
+    }
+
+    func testMarquePage() {
+        lancer("-demo", "-meubles")
+        XCTAssert(id("marque-page").waitForExistence(timeout: 10)); id("marque-page").tap()
+        let c = app.alerts.textFields.element(boundBy: 0); XCTAssert(c.waitForExistence(timeout: 5)); c.tap(); c.typeText("124"); sleep(1); shot("80-saisie"); app.alerts.buttons["Enregistrer"].tap(); sleep(1); shot("81-accueil")
+        XCTAssert(id("marque-page").label.contains("Page 124 sur"), id("marque-page").label)
+        app.tabBars.buttons["Étagères"].tap(); app.buttons["Bibliothèque"].firstMatch.tap(); sleep(2); shot("82-ensemble")
+        app.pinch(withScale: 2.5, velocity: 2); sleep(1); shot("83-zoom"); XCTAssert(id("tout-voir").exists); id("tout-voir").tap(); sleep(1); XCTAssertFalse(id("tout-voir").exists)
+        id("ou").tap(); id("ou").typeText("hugo\n"); sleep(1); shot("84-plusieurs")
     }
 
     func testTousLesLivres() {

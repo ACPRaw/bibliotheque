@@ -43,35 +43,58 @@ struct Livre: Identifiable, Codable, Hashable {
     var notes: String?
     /// De 1 à 10.
     var evaluation: Int?
+    /// Marque-page : la page en cours.
+    var page: Int?
+    var avancement: Double? { page.flatMap { pages > 0 ? min(1, Double($0) / Double(pages)) : nil } }
 
     enum CodingKeys: String, CodingKey {
-        case id, isbn, titre, auteur, editeur, annee, pages, resume, categorie, statut, ajoute, fini, reliure, teinte, teinteAuto, tranche, notes, evaluation
+        case id, isbn, titre, auteur, editeur, annee, pages, resume, categorie, statut, ajoute, fini, reliure, teinte, teinteAuto, tranche, notes, evaluation, page
     }
 }
 
-/// Un livre à sa place sur une planche photographiée.
+/// Un livre à sa place sur une étagère.
 struct Place: Identifiable, Codable, Hashable {
     var id = UUID()
     var livre: UUID?
     var texte = ""
-    /// x, y, largeur, hauteur, en proportion de la photo.
-    var cadre: [Double]
+    /// x, y, largeur, hauteur, en proportion de la photo ; vide si le livre a été posé à la main.
+    var cadre: [Double] = []
     /// Inclinaison : déplacement horizontal du haut vers le bas, pour toute la hauteur de la photo.
     var pente: Double?
+    /// Photo d'origine, notée quand le livre a été déplacé depuis : la photo ne montre plus sa place.
+    var photo: UUID?
     var rect: CGRect { cadre.count == 4 ? CGRect(x: cadre[0], y: cadre[1], width: cadre[2], height: cadre[3]) : .zero }
 }
 
+/// Une étagère d'un meuble. L'ordre du tableau va du haut vers le bas du meuble.
 struct Planche: Identifiable, Codable, Hashable {
     var id = UUID()
+    var nom = ""
+    var photo: UUID?
+    var zone: [Double] = []
+    var places: [Place] = []
+    var meuble: UUID?
+}
+
+/// Un meuble posé dans la pièce. Mêmes unités que les dos des livres.
+struct Meuble: Identifiable, Codable, Hashable {
+    var id = UUID()
     var nom: String
-    var photo: UUID
-    var zone: [Double]
-    var places: [Place]
+    var x = 0.0
+    /// Hauteur du sol sous le meuble : il grandit vers le haut.
+    var bas = 0.0
+    var largeur = 400.0
+    var couleur = Meuble.couleurs[0].1
+
+    static let couleurs: [(String, Int)] = [("Bois clair", 0xE2C9A4), ("Chêne", 0xC1935C), ("Noyer", 0x7A5236), ("Blanc", 0xF7F6F2), ("Noir", 0x2E2D2C), ("Sapin", 0x2F6B53), ("Bleu", 0x2F5573), ("Terre cuite", 0xB4583C)]
+    static let etage = 206.0, planche = 12.0, cote = 12.0, haut = 12.0, socle = 12.0, marge = 6.0, joint = 2.0
+    static func hauteur(_ etages: Int) -> Double { haut + Double(etages) * etage + socle }
 }
 
 struct Donnees: Codable {
     var livres: [Livre] = []
     var planches: [Planche]?
+    var meubles: [Meuble]?
     var categories: [Categorie] = ["Romans", "Policier", "SF et fantasy", "BD et mangas", "Jeunesse", "Histoire", "Cuisine", "Pratique"].map { Categorie(nom: $0) }
 }
 
@@ -85,7 +108,7 @@ final class Store: ObservableObject {
     @Published private(set) var d = Donnees()
     @Published var erreur: String?
     @Published var onglet = 0
-    /// Livre à faire clignoter sur la vraie étagère.
+    /// Livre à faire clignoter dans la bibliothèque.
     @Published var localiser: UUID?
     private let cache = NSCache<NSString, UIImage>()
     private let dossier = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -109,6 +132,8 @@ final class Store: ObservableObject {
             }
         }
         if args.contains("-demo") { d.livres = Demo.livres(d.categories) }
+        rattacher()
+        if args.contains("-meubles") { Demo.meubler(self) }
         if args.contains("-tranches") { for l in d.livres.prefix(6) { poserTranche(l.id, Demo.tranche(l)) } }
     }
 
@@ -146,6 +171,17 @@ final class Store: ObservableObject {
             guard l.statut != s else { return }
             l.statut = s
             l.fini = s == .lu ? Date() : nil
+            if s == .lu { l.page = nil }
+        }
+    }
+
+    /// Pose le marque-page ; commencer un livre le met en cours.
+    func marquer(_ id: UUID, page: Int, pages: Int? = nil) {
+        changer(id) { l in
+            if let pages, pages > 0 { l.pages = pages }
+            let p = l.pages > 0 ? min(page, l.pages) : page
+            l.page = p > 0 ? p : nil
+            if p > 0, l.statut != .enCours { l.statut = .enCours; l.fini = nil }
         }
     }
 
@@ -156,41 +192,204 @@ final class Store: ObservableObject {
         enregistrer()
     }
 
-    // MARK: Vraie étagère
+    // MARK: Bibliothèque : meubles et étagères
 
     var planches: [Planche] { d.planches ?? [] }
+    var meubles: [Meuble] { d.meubles ?? [] }
+    func etages(_ m: UUID) -> [Planche] { planches.filter { $0.meuble == m } }
+    private var photosUtiles: Set<UUID> { Set(planches.flatMap { p in [p.photo].compactMap { $0 } + p.places.compactMap(\.photo) }) }
 
-    /// « Planche 2, 5e livre »
-    func emplacement(_ id: UUID) -> String? {
-        for p in planches { if let i = p.places.firstIndex(where: { $0.livre == id }) { return "\(p.nom), \(i == 0 ? "1er" : "\(i + 1)e") livre" } }
-        return nil
+    /// Livres qui ne sont sur aucune étagère.
+    var aRanger: [Livre] {
+        let poses = Set(planches.flatMap { $0.places.compactMap(\.livre) })
+        return d.livres.filter { !poses.contains($0.id) }.sorted { ($0.auteur.nomDeFamille, $0.titre.simple) < ($1.auteur.nomDeFamille, $1.titre.simple) }
     }
 
-    func ajouterPlanches(_ p: [Planche], photo: UIImage) {
-        guard let f = p.first?.photo else { return }
+    /// « Meuble 1, étagère 2, 5e livre »
+    func emplacement(_ id: UUID) -> String? {
+        for m in meubles { for (k, p) in etages(m.id).enumerated() {
+            if let i = p.places.firstIndex(where: { $0.livre == id }) { return ou(m, k, i) }
+        } }
+        return nil
+    }
+    func ou(_ m: Meuble, _ etage: Int, _ i: Int) -> String {
+        (meubles.count > 1 ? "\(m.nom), étagère " : "Étagère ") + "\(etage + 1), \(i == 0 ? "1er" : "\(i + 1)e") livre"
+    }
+
+    private static var vraies: Bool { UserDefaults.standard.object(forKey: "vraiesTranches") as? Bool ?? true }
+    func largeur(_ p: Place, _ livres: [UUID: Livre]) -> Double { p.livre.flatMap { livres[$0] }.map { Double($0.largeur(Self.vraies)) } ?? 34 }
+    var parId: [UUID: Livre] { Dictionary(d.livres.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+    /// Largeur occupée par l'étagère la plus remplie, montants compris.
+    func besoin(_ m: UUID, _ livres: [UUID: Livre]) -> Double {
+        (etages(m).map { p in p.places.reduce(0) { $0 + largeur($1, livres) + Meuble.joint } }.max() ?? 0) + 2 * (Meuble.cote + Meuble.marge)
+    }
+    /// Un meuble n'est jamais plus étroit que ses livres.
+    func cadre(_ m: Meuble, _ livres: [UUID: Livre]? = nil) -> CGRect {
+        let h = Meuble.hauteur(etages(m.id).count), l = max(m.largeur, besoin(m.id, livres ?? parId))
+        return CGRect(x: m.x, y: m.bas - h, width: l, height: h)
+    }
+
+    /// Les étagères d'avant la 4.0 n'avaient pas de meuble.
+    private func rattacher() {
+        let seules = planches.filter { p in !meubles.contains { $0.id == p.meuble } }
+        guard !seules.isEmpty else { return }
+        let m = nouveau(seules.count)
+        for i in planches.indices where seules.contains(where: { $0.id == planches[i].id }) { d.planches![i].meuble = m.id }
+        d.meubles = meubles + [m]; enregistrer()
+    }
+
+    /// Un meuble placé là où la vue d'ensemble reste la plus grande possible.
+    private func nouveau(_ etages: Int, _ largeur: Double = 400, ecran: CGSize = CGSize(width: 390, height: 520)) -> Meuble {
+        var n = meubles.count + 1
+        while meubles.contains(where: { $0.nom == "Meuble \(n)" }) { n += 1 }
+        var m = Meuble(nom: "Meuble \(n)", largeur: largeur)
+        guard !meubles.isEmpty else { return m }
+        let l = parId, tout = meubles.map { cadre($0, l) }.reduce(CGRect.null) { $0.union($1) }, h = Meuble.hauteur(etages)
+        let choix = [CGRect(x: tout.maxX + 24, y: tout.maxY - h, width: largeur, height: h), CGRect(x: tout.minX, y: tout.maxY + 40, width: largeur, height: h)]
+        func taille(_ r: CGRect) -> Double { let u = tout.union(r); return min(ecran.width / u.width, ecran.height / u.height) }
+        let r = taille(choix[0]) >= taille(choix[1]) ? choix[0] : choix[1]
+        m.x = r.minX; m.bas = r.maxY
+        return m
+    }
+
+    @discardableResult
+    func ajouterMeuble(etages: Int = 3, ecran: CGSize) -> UUID {
+        let m = nouveau(etages, ecran: ecran)
+        d.meubles = meubles + [m]
+        d.planches = planches + (0..<etages).map { _ in Planche(meuble: m.id) }
+        enregistrer(); return m.id
+    }
+
+    func changerMeuble(_ id: UUID, _ f: (inout Meuble) -> Void) {
+        guard let i = meubles.firstIndex(where: { $0.id == id }) else { return }
+        f(&d.meubles![i]); pousser(id); enregistrer()
+    }
+
+    /// Pose un meuble déplacé : aligné sur ses voisins s'il en est tout près, et jamais par-dessus.
+    func deposer(_ id: UUID, x: Double, bas: Double) {
+        guard let i = meubles.firstIndex(where: { $0.id == id }) else { return }
+        let l = parId; var c = cadre(meubles[i], l); let autres = meubles.filter { $0.id != id }.map { cadre($0, l) }
+        c.origin = CGPoint(x: x, y: bas - c.height)
+        for a in autres {
+            if abs(c.maxY - a.maxY) < 26 { c.origin.y = a.maxY - c.height }
+            if abs(c.minX - a.maxX) < 30 { c.origin.x = a.maxX + 4 } else if abs(c.maxX - a.minX) < 30 { c.origin.x = a.minX - 4 - c.width } else if abs(c.minX - a.minX) < 20 { c.origin.x = a.minX }
+        }
+        func libre(_ r: CGRect) -> Bool { !autres.contains { $0.insetBy(dx: 1, dy: 1).intersects(r) } }
+        if !libre(c) {
+            let essais = autres.flatMap { a in [CGPoint(x: a.maxX + 4, y: c.minY), CGPoint(x: a.minX - 4 - c.width, y: c.minY), CGPoint(x: a.maxX + 4, y: a.maxY - c.height), CGPoint(x: a.minX - 4 - c.width, y: a.maxY - c.height),
+                                                CGPoint(x: c.minX, y: a.maxY + 30), CGPoint(x: c.minX, y: a.minY - 30 - c.height)] }
+            if let p = essais.filter({ libre(CGRect(origin: $0, size: c.size)) }).min(by: { hypot($0.x - c.minX, $0.y - c.minY) < hypot($1.x - c.minX, $1.y - c.minY) }) { c.origin = p }
+        }
+        d.meubles![i].x = c.minX; d.meubles![i].bas = c.maxY
+        pousser(id); enregistrer()
+    }
+
+    /// Écarte les voisins quand un meuble grandit.
+    private func pousser(_ id: UUID) {
+        let l = parId; var file = [id], tours = 0
+        while let a = file.popLast(), tours < 200 {
+            tours += 1
+            guard let m = meubles.first(where: { $0.id == a }) else { continue }
+            let c = cadre(m, l)
+            for i in meubles.indices where meubles[i].id != a && meubles[i].id != id {
+                let o = cadre(meubles[i], l), q = c.intersection(o)
+                guard !q.isNull, q.width > 1, q.height > 1 else { continue }
+                if q.width <= q.height { d.meubles![i].x = o.midX >= c.midX ? c.maxX + 4 : c.minX - 4 - o.width }
+                else { d.meubles![i].bas = o.midY <= c.midY ? c.minY - 30 : c.maxY + 30 + o.height }
+                file.append(meubles[i].id)
+            }
+        }
+    }
+
+    func ajouterEtage(_ m: UUID, enHaut: Bool = true) {
+        let p = Planche(meuble: m), i = planches.firstIndex { $0.meuble == m }
+        var t = planches; t.insert(p, at: enHaut ? i ?? t.count : (planches.lastIndex { $0.meuble == m }.map { $0 + 1 }) ?? t.count)
+        d.planches = t; pousser(m); enregistrer()
+    }
+
+    /// Enlève l'étagère du haut si elle est vide.
+    @discardableResult
+    func retirerEtage(_ m: UUID) -> Bool {
+        let e = etages(m); guard e.count > 1, let p = e.first, p.places.isEmpty else { return false }
+        supprimerPlanche(p.id); return true
+    }
+
+    func supprimerMeuble(_ id: UUID) {
+        d.planches = planches.filter { $0.meuble != id }
+        d.meubles = meubles.filter { $0.id != id }
+        menage(); enregistrer()
+    }
+
+    func supprimerPlanche(_ id: UUID) {
+        d.planches = planches.filter { $0.id != id }
+        menage(); enregistrer()
+    }
+
+    /// Efface les photos d'étagères qui ne servent plus.
+    private func menage() {
+        let utiles = photosUtiles
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: couvertures.path)) ?? [] where f.hasSuffix("-planche.jpg") {
+            if let u = UUID(uuidString: String(f.prefix(36))), !utiles.contains(u) { effacer(u, "-planche") }
+        }
+    }
+
+    /// Met un livre (déjà posé ou non) à une place précise.
+    func poser(_ livre: UUID?, place: Place?, sur planche: UUID, _ rang: Int) {
+        var p = place ?? Place(livre: livre), t = planches, rang = rang
+        for i in t.indices {
+            guard let k = t[i].places.firstIndex(where: { $0.id == p.id || ($0.livre != nil && $0.livre == p.livre) }) else { continue }
+            p = t[i].places.remove(at: k)
+            if p.photo == nil, !p.cadre.isEmpty { p.photo = t[i].photo }
+            if t[i].id == planche, k < rang { rang -= 1 }
+        }
+        guard let i = t.firstIndex(where: { $0.id == planche }) else { return }
+        t[i].places.insert(p, at: min(max(rang, 0), t[i].places.count))
+        d.planches = t
+        if let m = t[i].meuble { pousser(m) }
+        enregistrer()
+    }
+
+    /// Range plusieurs livres à la suite, étagère par étagère ; le meuble gagne des étagères s'il est plein.
+    func remplir(_ m: UUID, _ ids: [UUID]) {
+        guard let meuble = meubles.first(where: { $0.id == m }) else { return }
+        let l = parId, place = cadre(meuble, l).width - 2 * (Meuble.cote + Meuble.marge)
+        var t = planches
+        for i in t.indices { t[i].places.removeAll { $0.livre.map(ids.contains) ?? false } }
+        for id in ids {
+            let p = Place(livre: id), w = largeur(p, l)
+            func reste(_ i: Int) -> Double { place - t[i].places.reduce(0) { $0 + largeur($1, l) + Meuble.joint } }
+            if let i = t.indices.first(where: { t[$0].meuble == m && reste($0) >= w }) { t[i].places.append(p) }
+            else { t.insert(Planche(places: [p], meuble: m), at: (t.lastIndex { $0.meuble == m }.map { $0 + 1 }) ?? t.count) }
+        }
+        d.planches = t; pousser(m); enregistrer()
+    }
+
+    /// Range les étagères lues sur une photo, dans un meuble donné ou dans un nouveau.
+    @discardableResult
+    func ajouterPlanches(_ p: [Planche], photo: UIImage, dans cible: UUID?) -> UUID? {
+        guard let f = p.first?.photo else { return nil }
         try? photo.reduite(3000).jpegData(compressionQuality: 0.75)?.write(to: chemin(f, "-planche"), options: .atomic)
         // Un livre n'est qu'à un seul endroit : le dernier rangement l'emporte.
-        let ids = Set(p.flatMap { $0.places.compactMap(\.livre) })
-        for i in planches.indices { d.planches![i].places.removeAll { $0.livre.map(ids.contains) ?? false } }
-        d.planches = planches + p
-        enregistrer()
+        let ids = Set(p.flatMap { $0.places.compactMap(\.livre) }); var t = planches
+        for i in t.indices { t[i].places.removeAll { $0.livre.map(ids.contains) ?? false } }
+        let m: UUID
+        if let cible, meubles.contains(where: { $0.id == cible }) { m = cible } else {
+            let l = parId, w = p.map { q in q.places.reduce(0) { $0 + largeur($1, l) + Meuble.joint } }.max() ?? 0
+            let n = nouveau(p.count, max(240, w + 2 * (Meuble.cote + Meuble.marge) + 10)); d.meubles = meubles + [n]; m = n.id
+        }
+        for var q in p {
+            q.meuble = m
+            // Les étagères vides du meuble sont remplies d'abord.
+            if let i = t.firstIndex(where: { $0.meuble == m && $0.places.isEmpty }) { q.id = t[i].id; t[i] = q }
+            else { t.insert(q, at: (t.lastIndex { $0.meuble == m }.map { $0 + 1 }) ?? t.count) }
+        }
+        d.planches = t; pousser(m); enregistrer()
+        return m
     }
 
     func changerPlanche(_ id: UUID, _ f: (inout Planche) -> Void) {
         guard let i = planches.firstIndex(where: { $0.id == id }) else { return }
-        f(&d.planches![i]); enregistrer()
-    }
-
-    func deplacerPlanche(_ id: UUID, _ pas: Int) {
-        guard let i = planches.firstIndex(where: { $0.id == id }), planches.indices.contains(i + pas) else { return }
-        d.planches!.swapAt(i, i + pas); enregistrer()
-    }
-
-    func supprimerPlanche(_ id: UUID) {
-        guard let p = planches.first(where: { $0.id == id }) else { return }
-        d.planches!.removeAll { $0.id == id }
-        if !planches.contains(where: { $0.photo == p.photo }) { effacer(p.photo, "-planche") }
-        enregistrer()
+        f(&d.planches![i]); if let m = planches[i].meuble { pousser(m) }; enregistrer()
     }
 
     /// Un morceau de la photo d'une planche.
@@ -284,7 +483,7 @@ final class Store: ObservableObject {
     func exporter() throws -> URL {
         var images: [String: Data] = [:]
         for l in d.livres { for s in ["", "-tranche"] { if let data = try? Data(contentsOf: chemin(l.id, s)) { images[l.id.uuidString + s] = data } } }
-        for p in planches { if let data = try? Data(contentsOf: chemin(p.photo, "-planche")) { images[p.photo.uuidString + "-planche"] = data } }
+        for f in photosUtiles { if let data = try? Data(contentsOf: chemin(f, "-planche")) { images[f.uuidString + "-planche"] = data } }
         let jour = Date().formatted(.iso8601.year().month().day())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Bibliotheque-\(jour).json")
         try JSONEncoder().encode(Sauvegarde(donnees: d, couvertures: images)).write(to: url, options: .atomic)
@@ -319,11 +518,17 @@ final class Store: ObservableObject {
             d.livres.append(l); n += 1
         }
         for var p in s.donnees.planches ?? [] where !planches.contains(where: { $0.id == p.id }) {
-            guard let data = s.couvertures[p.photo.uuidString + "-planche"] else { continue }
-            try? data.write(to: chemin(p.photo, "-planche"), options: .atomic)
+            for f in Set([p.photo].compactMap { $0 } + p.places.compactMap(\.photo)) {
+                if let data = s.couvertures[f.uuidString + "-planche"] { try? data.write(to: chemin(f, "-planche"), options: .atomic) }
+            }
             for i in p.places.indices { p.places[i].livre = p.places[i].livre.flatMap { livres[$0] } }
+            // Un livre déjà rangé ici garde sa place.
+            let poses = Set(planches.flatMap { $0.places.compactMap(\.livre) })
+            p.places.removeAll { $0.livre.map(poses.contains) ?? $0.cadre.isEmpty }
             d.planches = planches + [p]
         }
+        for m in s.donnees.meubles ?? [] where !meubles.contains(where: { $0.id == m.id }) { d.meubles = meubles + [m]; deposer(m.id, x: m.x, bas: m.bas) }
+        rattacher()
         enregistrer()
         return n
     }
@@ -359,6 +564,12 @@ extension UIImage {
 }
 
 enum Demo {
+    /// Deux meubles déjà garnis.
+    @MainActor static func meubler(_ s: Store) {
+        let l = s.d.livres.map(\.id), e = CGSize(width: 390, height: 520)
+        let a = s.ajouterMeuble(etages: 2, ecran: e); s.remplir(a, Array(l.prefix(12)))
+        let b = s.ajouterMeuble(etages: 3, ecran: e); s.changerMeuble(b) { $0.couleur = Meuble.couleurs[2].1; $0.largeur = 260 }; s.remplir(b, Array(l[12..<17]))
+    }
     /// Une bibliothèque de deux planches, titres dans les deux sens de lecture.
     static let etagere: [[(String, String)]] = [
         [("Germinal", "Émile Zola"), ("Madame Bovary", "Gustave Flaubert"), ("La Peste", "Albert Camus"), ("Le Rouge et le Noir", "Stendhal"), ("Notre-Dame de Paris", "Victor Hugo"),

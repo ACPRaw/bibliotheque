@@ -130,6 +130,7 @@ struct Accueil: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(l.titre).font(.dm(.title3, .semibold)).foregroundStyle(Color.encre).lineLimit(3)
                 Text(l.auteur).font(.dm(.subheadline)).foregroundStyle(Color.encre.opacity(0.75)).lineLimit(2)
+                MarquePage(livre: l, compact: true).padding(.top, 4)
                 Spacer(minLength: 6)
                 HStack(spacing: 8) {
                     Button { withAnimation(.snappy) { store.statut(l.id, .lu) } } label: {
@@ -181,9 +182,9 @@ struct EcranEtageres: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-            Picker("Rangement", selection: $vraie) { Text("Par catégorie").tag(false); Text("Ma vraie étagère").tag(true) }
+            Picker("Rangement", selection: $vraie) { Text("Par catégorie").tag(false); Text("Bibliothèque").tag(true) }
                 .pickerStyle(.segmented).padding(.horizontal, 14).padding(.vertical, 8)
-            if vraie { VraieEtagere { ouvert = $0 } } else {
+            if vraie { Bibliotheque { ouvert = $0 } } else {
             GeometryReader { g in
                 ScrollView {
                     if store.d.livres.isEmpty {

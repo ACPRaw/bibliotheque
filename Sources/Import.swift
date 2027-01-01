@@ -105,6 +105,6 @@ extension Livre {
         id = try c.decode(UUID.self, forKey: .id)
         isbn = g(.isbn, ""); auteur = g(.auteur, ""); editeur = g(.editeur, ""); annee = g(.annee, ""); pages = g(.pages, 0); resume = g(.resume, "")
         categorie = o(.categorie); statut = g(.statut, .aLire); ajoute = g(.ajoute, Date()); fini = o(.fini); reliure = o(.reliure)
-        teinte = o(.teinte); teinteAuto = o(.teinteAuto); tranche = o(.tranche); notes = o(.notes); evaluation = o(.evaluation)
+        teinte = o(.teinte); teinteAuto = o(.teinteAuto); tranche = o(.tranche); notes = o(.notes); evaluation = o(.evaluation); page = o(.page)
     }
 }

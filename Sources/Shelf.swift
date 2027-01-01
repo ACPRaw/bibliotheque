@@ -74,6 +74,10 @@ struct Dos: View {
                     .overlay(UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3).stroke(.white, lineWidth: 1))
                     .frame(height: h, alignment: .top)
             }
+            if livre.page != nil, livre.statut == .enCours {
+                Image(systemName: "bookmark.fill").font(.system(size: 15)).foregroundStyle(Color(hex: 0xB4583C)).shadow(color: .white, radius: 0.8)
+                    .offset(y: -2).frame(height: h, alignment: .top)
+            }
         }
         .frame(width: w, height: h)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
