@@ -3,10 +3,12 @@ on: { push: { branches: [main] }, workflow_dispatch: }
 permissions: { contents: write }
 jobs:
   ipa:
-    runs-on: macos-26
+    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
       - run: brew install xcodegen && xcodegen generate
       - name: Compiler
         run: |
