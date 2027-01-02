@@ -1,0 +1,69 @@
+    builtin-copyPlist --validate --convert xml1 --macro-expansion WRAPPEDPRODUCTNAME BibliothequeUITests-Runner --macro-expansion WRAPPEDPRODUCTBUNDLEIDENTIFIER com.acpraw.BibliothequeUITests.xctrunner --macro-expansion TESTPRODUCTNAME BibliothequeUITests --macro-expansion TESTPRODUCTBUNDLEIDENTIFIER com.acpraw.BibliothequeUITests --copy-value UIDeviceFamily /Users/runner/work/bibliotheque/bibliotheque/build-sim/Build/Products/Debug-iphonesimulator/BibliothequeUITests-Runner.app/PlugIns/BibliothequeUITests.xctest/Info.plist --outdir /Users/runner/work/bibliotheque/bibliotheque/build-sim/Build/Products/Debug-iphonesimulator/BibliothequeUITests-Runner.app -- /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Info.plist
+FICHE 9782070360024 BnF: trouve(Bibliotheque.Fiche(titre: "L\'Étranger", auteur: "Albert Camus", editeur: "Gallimard", annee: "1971", resume: "", pages: 191, images: [], image: nil))
+FICHE 9782070360024 Google: panne
+FICHE 9782070360024 OpenLibrary: trouve(Bibliotheque.Fiche(titre: "L’étranger", auteur: "Albert Camus", editeur: "Gallimard", annee: "1972", resume: "", pages: 194, images: [], image: nil))
+FICHE 9782070360024 RETENU: L'Étranger | Albert Camus | Gallimard | 1971 | 191 p | image (294.0, 500.0)
+FICHE 9782070612758 BnF: trouve(Bibliotheque.Fiche(titre: "Le petit prince", auteur: "Antoine de Saint-Exupéry", editeur: "Gallimard", annee: "2007", resume: "", pages: 113, images: [], image: nil))
+FICHE 9782070612758 Google: panne
+FICHE 9782070612758 OpenLibrary: trouve(Bibliotheque.Fiche(titre: "Le Petit Prince", auteur: "Antoine de Saint-Exupéry", editeur: "Editions Gallimard", annee: "2007", resume: "", pages: 120, images: [https://covers.openlibrary.org/b/id/2137711-L.jpg], image: nil))
+FICHE 9782070612758 RETENU: Le petit prince | Antoine de Saint-Exupéry | Gallimard | 2007 | 113 p | image (328.0, 475.0)
+FICHE 9782012101333 BnF: trouve(Bibliotheque.Fiche(titre: "Astérix le Gaulois", auteur: "Albert Uderzo, René Goscinny", editeur: "Hachette", annee: "1999", resume: "", pages: 48, images: [], image: nil))
+FICHE 9782012101333 Google: panne
+FICHE 9782012101333 OpenLibrary: trouve(Bibliotheque.Fiche(titre: "Astérix le Gaulois", auteur: "René Goscinny, Albert Uderzo", editeur: "Hachette Livre", annee: "2006", resume: "", pages: 48, images: [], image: nil))
+FICHE 9782012101333 RETENU: Astérix le Gaulois | Albert Uderzo, René Goscinny | Hachette | 1999 | 48 p | image aucune
+Test Case '-[BibliothequeTests.Tests testCatalogues]' passed (5.896 seconds).
+Test Case '-[BibliothequeTests.Tests testContrastes]' passed (0.008 seconds).
+2027-01-02 06:44:34.060903+0000 Bibliotheque[6297:26331] fopen failed for data file: errno = 2 (No such file or directory)
+2027-01-02 06:44:34.667165+0000 Bibliotheque[6297:26354] fopen failed for data file: errno = 2 (No such file or directory)
+Test Case '-[BibliothequeTests.Tests testCouverture]' passed (1.908 seconds).
+FICHE rang (0.04951805870277684, 0.025600809264151248, 0.7134960705163964, 0.49551745916367546) : Germinal + Emile Zola | Madame Bovary + Gustave Flaubert | La Peste + Albert Camus | Le Rouge et le Noir + Stendhal | Notre-Dame de Paris + Victor Hugo | L'Étranger + Albert Camus | Bel-Ami + Guy de Maupassant | Le Père Goriot + Honoré de Balzac
+FICHE rang (0.05099438213318812, 0.5095921689587158, 0.6050618078224052, 0.49040783104128416) : Dracula + Bram Stoker | Frankenstein + Mary Shelley | Le Grand Meaulnes + Alain-Fournier | Candide + Voltaire | Les Misérables + Victor Hugo | Une étude en rouge + Arthur Conan Doyle | Le Tour du monde en 80 jours + Jules Verne
+Test Case '-[BibliothequeTests.Tests testEtagere]' passed (27.781 seconds).
+FICHE [le petit prince] Google: panne
+FICHE [le petit prince] OpenLibrary: 20 : Le petit prince (Antoine de Saint-Exupéry, 9782846180641) / El Principito (Antoine de Saint-Exupéry, ) / Le Petit Prince (Antoine de Saint-Exupéry, Gallimard, 9782070116270) / O principezinho (Antoine de Saint-Exupéry, )
+FICHE [le petit prince] BnF: 30 : Le Petit Prince et son jardin (, 9782070555536) / Code 612 : qui a tué le Petit Prince ? (Michel Bussi, 9791026908203) / Le Petit Prince : premiers puzzles pour les bébés (Antoine de Saint-Exupéry, 9782215126256) / A l'école avec le Petit Prince (Antoine de Saint-Exupéry, 9782215195634)
+FICHE [le petit prince] RETENU 42 : Le petit prince (Antoine de Saint-Exupéry) / Pour le petit prince (Marc Roy) / Le Petit Prince -- 小王子 : The Little Prince (Hwameiyuan Press, Hwameiyuan Press) / Le petit prince (Jacques Ardouin) / Le petit prince (IRENA COLLECTIF) / Le Petit Prince () / LITTLE PRINCE / le PETIT PRINCE : Bilingual Version (Bahribook, Antoine de Saint-Exupéry) / Le petit prince cannibale (Françoise Lefèvre)
+FICHE [harry potter chambre des secrets] Google: panne
+FICHE [harry potter chambre des secrets] OpenLibrary: 7 : Harry Potter and the Chamber of Secrets (J. K. Rowling, 9782070612376) / Harry Potter (series) 1-4 (J. K. Rowling, 9782070545193) / Harry Potter (series) 1-5 (J. K. Rowling, ) / Harry Potter (series) 1-3 (J. K. Rowling, 9782070529292)
+FICHE [harry potter chambre des secrets] BnF: 18 : Harry Potter (J. K. Rowling, 9782075134781) / Coffret collector Harry Potter (, 9782070643097) / Harry Potter et la chambre des secrets (J. K. Rowling, 9782075158886) / Harry Potter et la chambre des secrets. Des sorciers confirmés : livre-posters (J. K. Rowling, 9782740414897)
+FICHE [harry potter chambre des secrets] RETENU 10 : Harry Potter et la Chambre des secrets (Collectif) / Harry Potter et la chambre des secrets (J. K. Rowling, Jean-François Ménard) / Harry Potter et la Chambre des secrets  () / Harry Potter et la chambre des secrets. Des sorciers confirmés : livre-posters (J. K. Rowling) / Harry Potter and the Chamber of Secrets (J. K. Rowling) / Harry Potter (series) 1-4 (J. K. Rowling) / Harry Potter (series) 1-5 (J. K. Rowling) / Harry Potter (series) 1-3 (J. K. Rowling)
+FICHE [leurs enfants après eux] Google: panne
+FICHE [leurs enfants après eux] OpenLibrary: 12 : Leurs enfants après eux (Nicolas Mathieu, 9782330139179) / Діти їхні / Leurs enfants après eux / Гонкурівська премія 2018 року.  ( Nicolas Mathieu, ) / Leurs Enfants Après Eux, Nicolas Mathieu (Adrien Biró, ) / Resumex 3 en 1 : Leurs Enfants Après Eux  + Frère d'âme  + le Lambeau (Adrien Biró, )
+FICHE [leurs enfants après eux] BnF: 30 : Les registres de langue en français langue étrangère : le lexique non conventionnel dans Leurs enfants après eux de Nicolas Mathieu et En finir avec Eddy Bellegueule d'Édouard Louis : exploitation d'un corpus (Laurence Audéoud, 9788836132362) / Leurs enfants après eux : roman (Nicolas Mathieu, 9782286162221) / Leurs enfants après eux : roman (Nicolas Mathieu, 9782298152678) / Caïlonykas : une histoire de famille (Sirine Le, 9798177872858)
+FICHE [leurs enfants après eux] RETENU 39 : Leurs enfants après eux (Nicolas Mathieu) / Діти їхні / Leurs enfants après eux / Гонкурівська премія 2018 року.  ( Nicolas Mathieu) / Leurs Enfants Après Eux, Nicolas Mathieu (Adrien Biró) / Resumex 3 en 1 : Leurs Enfants Après Eux  + Frère d'âme  + le Lambeau (Adrien Biró) / Fiche de Lecture : Leurs Enfants Après Eux, de Nicolas Mathieu (Sylvestre Bréau) / Les registres de langue en français langue étrangère : le lexique non conventionnel dans Leurs enfants après eux de Nicolas Mathieu et En finir avec Eddy Bellegueule d'Édouard Louis : exploitation d'un corpus (Laurence Audéoud) / Arrêt du conseil d'Etat qui ordonne que les biens des ministres et de ceux sortis avec permission ne peuvent passer à leurs collatéraux résidant dans le royaume qu'après le décès des enfants qu'ils ont emmenés avec eux, et jusques à ce, leurs biens doivent entrer en régie (France. Conseil d'État) / Contes des fées (Charles Perrault)
+FICHE [asterix] Google: panne
+FICHE [asterix] OpenLibrary: 20 : Astérix le Gaulois (René Goscinny, Albert Uderzo, 9782014001143) / Astérix et Cléopâtre (René Goscinny, Albert Uderzo, 9782205001570) / Astérix Légionnaire (René Goscinny, Albert Uderzo, 9782205002300) / Astérix Gladiateur (René Goscinny, Albert Uderzo, 9782205069037)
+FICHE [asterix] BnF: 30 : Téléféric dans "Astérix et les Goths" (, ) / Césarion dans "Le fils d'Astérix" (, ) / Barbe Rouge dans "Astérix gladiateur" (, ) / Numérobis dans "Astérix et Cléopâtre" (, )
+FICHE [asterix] RETENU 50 : Astérix le Gaulois (René Goscinny, Albert Uderzo) / Astérix et Cléopâtre (René Goscinny, Albert Uderzo) / Astérix Légionnaire (René Goscinny, Albert Uderzo) / Astérix Gladiateur (René Goscinny, Albert Uderzo) / Astérix chez les Bretons (René Goscinny, Albert Uderzo) / Astérix et les Goths (René Goscinny, Albert Uderzo) / Astérix et les Normands (René Goscinny, Albert Uderzo) / Astérix en Corse (René Goscinny, Albert Uderzo)
+Test Case '-[BibliothequeTests.Tests testExplorer]' passed (12.139 seconds).
+Test Case '-[BibliothequeTests.Tests testImports]' passed (0.098 seconds).
+Test Case '-[BibliothequeTests.Tests testISBN]' passed (0.002 seconds).
+Test Case '-[BibliothequeTests.Tests testLiens]' passed (0.215 seconds).
+Test Case '-[BibliothequeTests.Tests testMeubles]' passed (0.078 seconds).
+Test Case '-[BibliothequeTests.Tests testNettoyage]' passed (0.001 seconds).
+Test Case '-[BibliothequeTests.Tests testPresentation]' passed (0.053 seconds).
+Test Case '-[BibliothequeTests.Tests testRapprochement]' passed (0.006 seconds).
+Test Case '-[BibliothequeTests.Tests testReprise]' passed (0.013 seconds).
+Test Case '-[BibliothequeTests.Tests testSauvegarde]' passed (0.204 seconds).
+FICHE coins [(0.47589582204818726, 0.12241929769515991), (0.6405912637710571, 0.13739967346191406), (0.5210992097854614, 0.8809406980872154), (0.35642072558403015, 0.8651235103607178)]
+FICHE tranche (150.0, 900.0)
+Test Case '-[BibliothequeTests.Tests testTranche]' passed (1.663 seconds).
+Test Case '-[BibliothequeTests.Tests testTri]' passed (0.001 seconds).
+Test Suite 'Tests' passed at 2027-01-02 06:45:18.014.
+Test Suite 'BibliothequeTests.xctest' passed at 2027-01-02 06:45:18.015.
+Test Suite 'All tests' passed at 2027-01-02 06:45:18.015.
+Test Case '-[BibliothequeUITests.UITests testAjout]' passed (102.795 seconds).
+Test Case '-[BibliothequeUITests.UITests testApparence]' passed (103.211 seconds).
+Test Case '-[BibliothequeUITests.UITests testImport]' passed (80.915 seconds).
+Test Case '-[BibliothequeUITests.UITests testLiens]' passed (60.333 seconds).
+Test Case '-[BibliothequeUITests.UITests testMarquePage]' passed (39.407 seconds).
+Test Case '-[BibliothequeUITests.UITests testMeubles]' passed (80.543 seconds).
+Test Case '-[BibliothequeUITests.UITests testParcours]' passed (47.883 seconds).
+Test Case '-[BibliothequeUITests.UITests testPhotoEtagere]' passed (99.648 seconds).
+Test Case '-[BibliothequeUITests.UITests testReliures]' passed (48.118 seconds).
+Test Case '-[BibliothequeUITests.UITests testTousLesLivres]' passed (42.079 seconds).
+Test Case '-[BibliothequeUITests.UITests testTranche]' passed (47.945 seconds).
+Test Suite 'UITests' passed at 2027-01-02 06:58:12.179.
+Test Suite 'BibliothequeUITests.xctest' passed at 2027-01-02 06:58:12.182.
+Test Suite 'All tests' passed at 2027-01-02 06:58:12.182.
+** TEST SUCCEEDED **
